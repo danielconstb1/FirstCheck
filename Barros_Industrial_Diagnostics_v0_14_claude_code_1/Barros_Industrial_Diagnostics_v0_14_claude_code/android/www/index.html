@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>FirstCheck</title>
+<link rel="stylesheet" href="style.css">
+<script src="look.js"></script>
+</head>
+<body>
+<header id="bar"><button id="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><div id="heads"><h1 id="title"></h1><p id="sub"></p></div><button id="star" aria-label="Favorite" hidden><svg viewBox="0 0 24 24"><path d="m12 3 3 6 6 1-4.500 4.500 1 6.500L12 18l-5.500 3 1-6.500L3 10l6-1z"/></svg></button><button id="look" aria-label="Colors" data-go="#/look" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 7h7M12 12h9M12 17h7"/></svg></button></header>
+<nav id="tabs" hidden></nav>
+<div id="tools" hidden></div>
+<main id="view"></main>
+<nav id="menu" hidden></nav>
+<script src="ladder.js"></script>
+<script src="app.js"></script>
+<script src="data/machines.js"></script>
+</body>
+</html>

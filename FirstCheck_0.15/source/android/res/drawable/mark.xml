@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A ladder contact and a coil. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:pathData="M27,34V74 M81,34V74 M27,54H40 M50,54H58 M76,54H81 M40,44V64 M50,44V64" />
+    <path android:strokeColor="#7FB6E6" android:strokeWidth="4" android:pathData="M64,43C56,49 56,59 64,65 M70,43C78,49 78,59 70,65" />
+</vector>

@@ -1,0 +1,26 @@
+# So entra o codigo. Backups das maquinas (SV*, CH3), chave, ferramentas e entregas ficam na pasta, fora do Git
+/*
+!/.gitignore
+!/.gitattributes
+!/CLAUDE.md
+!/FirstCheck.cmd
+!/Preview/
+!/Barros_Industrial_Diagnostics_v0_14_claude_code_1/
+!/FirstCheck_0.15/
+
+# Nunca no Git: chaves, bancos, notas dos tecnicos e gerados
+data/
+*.sqlite3
+*.p12
+*.pem
+*.key
+*.keystore
+password.txt
+.env
+*.apk
+*.exe
+*.zip
+__pycache__/
+.pytest_cache/
+*.pyc
+Microsoft/

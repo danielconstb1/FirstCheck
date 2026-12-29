@@ -1,0 +1,69 @@
+package com.barros.viewer;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import java.io.IOException;
+
+/** Shows the pages stored in the app. No internet permission, nothing is written to a PLC or to the source files. */
+public class MainActivity extends Activity {
+    private static final String HOME = "file:///android_asset/www/index.html";
+    private WebView web;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        web = new WebView(this);
+        web.setBackgroundColor(0xFF000000);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);         // favorites and recent alarms, on this device only
+        s.setAllowContentAccess(false);
+        s.setAllowFileAccess(false);          // pages in android_asset still open
+        s.setBlockNetworkLoads(true);
+        s.setTextZoom(100);
+        web.addJavascriptInterface(new Bridge(), "BarrosApp");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return !r.getUrl().toString().startsWith(HOME);
+            }
+        });
+        setContentView(web);
+        if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+    }
+
+    /** The two calls the pages can make. */
+    private class Bridge {
+        @JavascriptInterface
+        public boolean hasDrawing(String machine) {
+            if (machine == null || !machine.matches("SV\\d+")) return false;
+            try {
+                for (String n : getAssets().list("drawings")) if (n.equals(machine + ".pdf")) return true;
+            } catch (IOException e) { /* same as not there */ }
+            return false;
+        }
+
+        @JavascriptInterface
+        public void openDrawing(String machine, int page) {
+            if (hasDrawing(machine)) startActivity(new Intent(MainActivity.this, DrawingActivity.class).putExtra("machine", machine).putExtra("page", page));
+        }
+    }
+}
