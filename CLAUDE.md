@@ -83,3 +83,9 @@ Entrar antes na pasta do código (a partir da raiz):
 - Na raiz: `FirstCheck.cmd` abre o programa com as máquinas prontas.
 - `python diagnostics.py` (ou `Start_FirstCheck.cmd` no Windows).
 - Testes: `python -m pytest` ou `python -m unittest`.
+
+## Montar numa cópia (Orchestrator)
+- Na pasta do código: `python prepare_copy.py` uma vez (traz os bancos, as notas e a lista da última entrega) e depois `python release.py --keep-databases`. O resultado fica na raiz da cópia.
+- Desenhos, ferramentas e a chave são lidos de `D:\APPS\FirstCheck`; nunca copiar a chave nem pôr no Git.
+- Refazer os bancos (`Build_Database.cmd`, `Build_CH3.cmd`) só na pasta original: os backups das máquinas estão lá.
+- Há duas versões: a 0.14 (pasta acima) e a 0.15 em `FirstCheck_0.15\source`. Mudança de montagem: fazer nas duas.

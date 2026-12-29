@@ -8,7 +8,7 @@ Tools: <root>\\_android_tools (JDK 17, Android platform 34, build-tools 34). Sig
 """
 import os, re, secrets, shutil, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
-import app_export, machine_db, product, sectors
+import app_export, machine_db, make_portable, product, sectors
 
 CODE = Path(__file__).resolve().parent; SRC = CODE / 'android'; FOLDER, APKS = 'FirstCheck_Android', ('FirstCheck.apk', 'FirstCheck_with_drawings.apk')
 
@@ -30,15 +30,15 @@ def drawing_files(root, dbs=None):
     rows = []
     for db in dbs or [s.db for s in sectors.available()]:
         with machine_db._open(db) as con: rows += con.execute("SELECT DISTINCT machine, path FROM sources WHERE kind='drawing'").fetchall()
-    return {m: root / p for m, p in rows if (root / p).exists()}
+    return {m: f for m, p in rows if (f := make_portable.from_root(root, p)).exists()}
 
 def build(root):
-    root = Path(root).resolve(); tools = root / '_android_tools'; out = root / FOLDER / product.VERSION; run = lambda *a: subprocess.run([str(x) for x in a], check=True)
+    root = Path(root).resolve(); tools = make_portable.from_root(root, '_android_tools'); keys = make_portable.from_root(root, '_android_key'); out = root / FOLDER / product.VERSION; run = lambda *a: subprocess.run([str(x) for x in a], check=True)
     if not tools.is_dir(): raise SystemExit(f'{tools} not found.')
     java, javac, keytool = (find(tools / 'jdk', n) for n in ('java.exe', 'javac.exe', 'keytool.exe')); platform = find(tools / 'platform', 'android.jar')
     aapt2, align, d8, signer = (find(tools / 'build-tools', n) for n in ('aapt2.exe', 'zipalign.exe', 'd8.jar', 'apksigner.jar'))
-    if not all((root / '_android_key' / f).is_file() for f in ('barros_viewer.p12', 'password.txt')): raise SystemExit('Original signing key required')
-    key, pw = signing_key(root / '_android_key', keytool); version = int(time.time() // 60 - 28_000_000); made = []
+    if not all((keys / f).is_file() for f in ('barros_viewer.p12', 'password.txt')): raise SystemExit('Original signing key required')
+    key, pw = signing_key(keys, keytool); version = int(time.time() // 60 - 28_000_000); made = []
     with tempfile.TemporaryDirectory() as t:
         t = Path(t); assets = t / 'assets'; shutil.copytree(SRC / 'www', assets / 'www', ignore=shutil.ignore_patterns('data')); rows = app_export.export_all(assets / 'www' / 'data')
         run(aapt2, 'compile', '--dir', SRC / 'res', '-o', t / 'res.zip')
