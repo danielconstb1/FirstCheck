@@ -4,6 +4,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 import alarm_notes, diagnostics as d, machine_db, make_portable, manuals_db, maximo_link, parts_db, product, sectors, sensor_pictures, user_comments
 from diagnostics import io_direction
+from fanuc_checks import manual_checks, remedy_label
 from ladder_view import LadderIndex, addresses_of, candidates, protected_note
 from summary_view import alarm_text, concise, plc_name, signal_info, symbol_parts
 from system_bits import HIDDEN, NOT_LINKED, SYSTEM_BITS
@@ -117,7 +118,7 @@ def export_manuals(out, path=None, controllers=None):
     for ctrl, titles in sorted(by_ctrl.items()):
         all_rows = manuals_db.all_alarms(ctrl, path=path)
         for a in all_rows: titles.setdefault(a['manual_id'], a['manual_title'])
-        rows = [[a['code'], a['category'], a['title'], a['cause'], a['remedy'], a['manual_id'], a['page']] for a in all_rows]
+        rows = [[a['code'], a['category'], a['title'], a['cause'], a['remedy'], a['manual_id'], a['page'], manual_checks(ctrl, a), remedy_label(ctrl, a)] for a in all_rows]
         payload = {'controller': ctrl, 'label': manuals_db.controller_label(ctrl), 'manuals': titles, 'alarms': rows}
         p = out / f'manuals_{ctrl}.js'
         p.write_text('BARROS.manuals(' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')).replace('\u2028', ' ').replace('\u2029', ' ') + ');', encoding='utf-8')

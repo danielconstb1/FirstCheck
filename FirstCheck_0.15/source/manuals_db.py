@@ -330,6 +330,17 @@ def _alarm_candidates(controller, code):
     return list(dict.fromkeys(exact)), list(dict.fromkeys(nums))
 
 
+def _alarm_row(columns, values):
+    entry = dict(zip(columns, values))
+    # Legacy two-page scans can append the next table to the previous alarm.
+    if entry['manual_id'] in ('B-63945EN', 'B-65270EN'):
+        for field in ('cause', 'remedy'):
+            text = entry.get(field)
+            if text:
+                entry[field] = text.partition('A.ALARM LIST APPENDIX B-63945EN/04')[0].rstrip()
+    return entry
+
+
 def lookup_alarm(controller, code, path=DB_PATH, limit=5):
     """Look up an NC/system/drive alarm code in the manuals database."""
     p = Path(path)
@@ -357,7 +368,7 @@ def lookup_alarm(controller, code, path=DB_PATH, limit=5):
                     k = (r[1], r[7])
                     if k not in seen:
                         seen.add(k)
-                        out.append(dict(zip(cols, r)))
+                        out.append(_alarm_row(cols, r))
             if not out and nums:
                 ph = ','.join('?' * len(nums))
                 rows = db.execute(base_sql + f" a.code_num IN ({ph}) ORDER BY (a.remedy = ''), a.code, a.manual_id", [controller, *nums]).fetchall()
@@ -365,7 +376,7 @@ def lookup_alarm(controller, code, path=DB_PATH, limit=5):
                     k = (r[1], r[7])
                     if k not in seen:
                         seen.add(k)
-                        out.append(dict(zip(cols, r)))
+                        out.append(_alarm_row(cols, r))
     except sqlite3.Error:
         return []
     return out[:limit]
@@ -389,7 +400,7 @@ def search_alarms(controller, query='', path=DB_PATH, limit=120):
         with _open(p) as db:
             if not q:
                 rows = db.execute(base_sql + ' ORDER BY a.code LIMIT ?', (controller, limit)).fetchall()
-                return [dict(zip(cols, r)) for r in rows]
+                return [_alarm_row(cols, r) for r in rows]
             # Exact code matches come first.
             direct = lookup_alarm(controller, q, path=p, limit=limit)
             seen = {(r['code'], r['manual_id']) for r in direct}
@@ -406,7 +417,7 @@ def search_alarms(controller, query='', path=DB_PATH, limit=120):
             rows = db.execute(base_sql + f' AND {clauses} ORDER BY a.code LIMIT ?', params).fetchall()
             out = list(direct)
             for r in rows:
-                d = dict(zip(cols, r))
+                d = _alarm_row(cols, r)
                 k = (d['code'], d['manual_id'])
                 if k not in seen:
                     seen.add(k)
@@ -434,7 +445,7 @@ def all_alarms(controller, path=DB_PATH):
         with _open(p) as db:
             by_code = {}
             for r in db.execute(sql, (controller,)).fetchall():
-                d = dict(zip(cols, r))
+                d = _alarm_row(cols, r)
                 if d['code'] not in by_code:
                     by_code[d['code']] = d
             return list(by_code.values())
@@ -446,6 +457,7 @@ def format_alarm_lines(entries):
     """Concise lines for the Technician Summary / manual alarm view."""
     if not entries:
         return []
+    from fanuc_checks import remedy_label
     out = ['MANUFACTURER MANUAL']
     for e in entries[:3]:
         head = f"  {e['code']}  {e['title']}" if e['title'] else f"  {e['code']}"
@@ -453,7 +465,7 @@ def format_alarm_lines(entries):
         if e.get('cause'):
             out.append('    Cause: ' + e['cause'])
         if e.get('remedy'):
-            out.append('    Remedy: ' + e['remedy'])
+            out.append('    ' + remedy_label(e.get('controller'), e) + ': ' + e['remedy'])
         out.append(f"    Source: {e['manual_title']} | Manual [{e['manual_id']}] page {e['page']}")
     return out
 
@@ -468,11 +480,15 @@ def format_manual_alarm_summary(entry, machine=''):
     if entry.get('category'):
         lines.append(f"Category: {entry['category']} alarm (from manufacturer manual; not in machine PLC/PMC alarm list)")
     lines.append('')
+    from fanuc_checks import manual_checks, remedy_label
+    checks = manual_checks(entry.get('controller'), entry)
+    if checks:
+        lines.extend(['WHAT TO CHECK (diagnostic context, read only)', *checks, ''])
     lines.append('MANUFACTURER MANUAL')
     if entry.get('cause'):
         lines.append('  Cause: ' + entry['cause'])
     if entry.get('remedy'):
-        lines.append('  Remedy: ' + entry['remedy'])
+        lines.append('  ' + remedy_label(entry.get('controller'), entry) + ': ' + entry['remedy'])
     if not entry.get('cause') and not entry.get('remedy'):
         lines.append('  See the manual page for details.')
     lines.append(f"  Source: {entry['manual_title']} | Manual [{entry['manual_id']}] page {entry['page']}")

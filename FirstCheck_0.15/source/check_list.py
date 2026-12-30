@@ -3,6 +3,7 @@ import re
 from collections import defaultdict
 from system_bits import SYSTEM_BITS, writer_blocked
 import alarm_parts, maximo_link
+from op20_checks import machine_checks
 
 MEASURED = re.compile(r'\.(?:inst)?Actual_?Position$', re.I)      # TIA: position of an axis, measured by its drive
 MAX_WRITERS = 4      # a relay set in more places than this is a general condition: not followed
@@ -153,6 +154,8 @@ def check_lines(data, row, matching_transfers, ranges, limit=10, refs=None):
     if not data.get('schematic'): return []
     axes = [] if data.get('tool') == 'TIA Portal' else None; found = field_checks(data, row, matching_transfers, ranges, refs=refs, axes=axes)
     lines = ['WHAT TO CHECK (sensors and valves in this alarm, nearest first)']
+    guidance = machine_checks(data, row)
+    if guidance: lines.append(guidance[0])
     groups = group_checks(found)
     parts = alarm_parts.index(data.get('machine', ''), data.get('parts_db'))
     tags = [next((t for o in g['items'] if (t := alarm_parts.field_tag(o['field'], parts))), '') for g in groups[:limit]]
@@ -162,7 +165,13 @@ def check_lines(data, row, matching_transfers, ranges, limit=10, refs=None):
         if t in tags: continue
         p = parts[0][t][0]; done.add(t)
         lines.append('  [ ] ' + ' | '.join(x for x in (f"{t}  {p['name']}".strip(), f"PDF page {p['pdf_page']}" if p['pdf_page'] else '', 'named in the alarm text') if x)); lines += alarm_parts.part_lines(t, parts, stock)
-    if not groups and done: return lines + end()
+    # HMI labels can appear on a different sheet from the logic input.
+    for reference in guidance[1:]:
+        device = reference.split(' ', 1)[0]
+        if device in done:
+            continue
+        lines.append(('  [ ] ' if not groups else '') + reference)
+    if not groups and (done or guidance): return lines + end()
     if not groups and axes:      # no switch at all: the program compares the measured position
         for a, via in axes: lines.append(f"  [ ] Measured position of the axis: {data.get('db_names', {}).get(a.split('.')[0], '')} ({a}). It comes from the axis drive, not from a sensor in the drawing.")
         return lines + ['      Check the drive of this axis, its position measurement and the position limits. Click the relays in the Ladder graphic to follow the logic.', '']
