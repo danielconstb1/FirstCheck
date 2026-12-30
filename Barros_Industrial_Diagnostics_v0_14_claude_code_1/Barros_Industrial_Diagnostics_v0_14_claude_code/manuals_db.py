@@ -352,7 +352,7 @@ def lookup_alarm(controller, code, path=DB_PATH, limit=5):
         with _open(p) as db:
             if exact:
                 ph = ','.join('?' * len(exact))
-                rows = db.execute(base_sql + f' a.code IN ({ph}) ORDER BY a.code, a.manual_id', [controller, *exact]).fetchall()
+                rows = db.execute(base_sql + f" a.code IN ({ph}) ORDER BY (a.remedy = ''), a.code, a.manual_id", [controller, *exact]).fetchall()
                 for r in rows:
                     k = (r[1], r[7])
                     if k not in seen:
@@ -360,7 +360,7 @@ def lookup_alarm(controller, code, path=DB_PATH, limit=5):
                         out.append(dict(zip(cols, r)))
             if not out and nums:
                 ph = ','.join('?' * len(nums))
-                rows = db.execute(base_sql + f' a.code_num IN ({ph}) ORDER BY a.code, a.manual_id', [controller, *nums]).fetchall()
+                rows = db.execute(base_sql + f" a.code_num IN ({ph}) ORDER BY (a.remedy = ''), a.code, a.manual_id", [controller, *nums]).fetchall()
                 for r in rows:
                     k = (r[1], r[7])
                     if k not in seen:
@@ -419,7 +419,7 @@ def search_alarms(controller, query='', path=DB_PATH, limit=120):
 
 
 def all_alarms(controller, path=DB_PATH):
-    """All indexed alarms for one controller (used for offline Android export)."""
+    """All indexed alarms for one controller (deduplicated per code, preferring entries with remedy)."""
     p = Path(path)
     if not controller or not p.is_file():
         return []
@@ -428,11 +428,16 @@ def all_alarms(controller, path=DB_PATH):
         SELECT a.code, a.category, a.title, a.cause, a.remedy, a.manual_id, a.page, m.title
         FROM alarm_refs a JOIN manuals m ON m.id = a.manual_id
         WHERE a.controller=?
-        ORDER BY a.code, a.manual_id
+        ORDER BY a.code, (a.remedy = ''), a.manual_id
     '''
     try:
         with _open(p) as db:
-            return [dict(zip(cols, r)) for r in db.execute(sql, (controller,)).fetchall()]
+            by_code = {}
+            for r in db.execute(sql, (controller,)).fetchall():
+                d = dict(zip(cols, r))
+                if d['code'] not in by_code:
+                    by_code[d['code']] = d
+            return list(by_code.values())
     except sqlite3.Error:
         return []
 

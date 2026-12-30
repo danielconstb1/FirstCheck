@@ -53,6 +53,15 @@ CATALOG = [
         'alt': 'FANUC PDF/B-64487EN_08.pdf',
         'kind': 'fanuc_handbook',
     },
+    # FANUC Servo / Spindle Amplifier Maintenance Manual (applies to 31i-A & 31i-B servo/spindle alarms)
+    {
+        'id': 'B-65515EN',
+        'controller': 'fanuc_31ib',
+        'controllers': ('fanuc_31ia', 'fanuc_31ib'),
+        'title': 'FANUC Servo/Spindle Amplifier Maintenance Manual (B-65515EN/01)',
+        'rel': 'Fanuc/B-65515EN_01_07.pdf',
+        'kind': 'fanuc_amp',
+    },
     # SIEMENS SINUMERIK 840D sl / SINAMICS S120
     {
         'id': 'DAsl',
@@ -90,6 +99,7 @@ def clean_text(text, max_len=600):
     if not text:
         return ''
     s = text.replace('\u00ad', '').replace('\u2010\n', '').replace('-\n', '')
+    s = re.sub(r'©\s*MyFANUC\b.*', '', s)
     s = re.sub(r'\s+', ' ', s).strip()
     if max_len and len(s) > max_len:
         cut = s[:max_len]
@@ -130,41 +140,59 @@ def _group_rows(frags, tol=3.0):
 # ---------------------------------------------------------------------------
 
 FANUC_SUBSECTION = [
-    (re.compile(r'\(PS\s+alarm\)|Alarms on program and operation', re.I), 'PS'),
-    (re.compile(r'\(SW\s+alarm\)|Parameter writing alarm', re.I), 'SW'),
-    (re.compile(r'\(SV\s+alarm\)|Servo alarms', re.I), 'SV'),
-    (re.compile(r'\(OT\s+alarm\)|Overtravel alarms', re.I), 'OT'),
-    (re.compile(r'\(IO\s+alarm\)|Memory file alarms', re.I), 'IO'),
-    (re.compile(r'\(PW\s+alarm\)|Alarms requiring power to be turned off', re.I), 'PW'),
-    (re.compile(r'\(SP\s+alarm\)|Spindle alarms', re.I), 'SP'),
-    (re.compile(r'\(OH\s+alarm\)|Overheat alarms', re.I), 'OH'),
-    (re.compile(r'\(DS\s+alarm\)|Other alarms', re.I), 'DS'),
-    (re.compile(r'\(IE\s+alarm\)|Malfunction prevention', re.I), 'IE'),
-    (re.compile(r'A\.2\.1|Messages That May Be Displayed on the PMC Alarm|8\.5\s+PMC ALARM', re.I), 'PMC'),
-    (re.compile(r'A\.2\.2|PMC System Alarm', re.I), 'PMC_SYS'),
-    (re.compile(r'A\.2\.3|Operation Errors', re.I), 'SKIP'),
-    (re.compile(r'A\.2\.4|I/O Communication Error', re.I), 'SKIP'),
-    (re.compile(r'A\.3\s+ALARM LIST\s*\(\s*SERIAL SPINDLE|8\.2\s+ALARM LIST\s*\(\s*SERIAL SPINDLE', re.I), 'SP'),
-    (re.compile(r'A\.4\s+ERROR CODES|8\.3\s+SYSTEM ALARMS|8\.7\s+ERROR DISPLAY', re.I), 'SKIP'),
+    (re.compile(r'^(?:\(\d+\)|8\.1\.1)\s+.*(?:\(PS\s+alarm\)|Alarms on program and operation)', re.I), 'PS'),
+    (re.compile(r'^(?:\(\d+\)|8\.1\.2)\s+.*(?:\(SW\s+alarm\)|Parameter writing alarm)', re.I), 'SW'),
+    (re.compile(r'^(?:\(\d+\)|8\.1\.3)\s+.*(?:\(SV\s+alarm\)|Servo alarms)', re.I), 'SV'),
+    (re.compile(r'^(?:\(\d+\)|8\.1\.4)\s+.*(?:\(OT\s+alarm\)|Overtravel alarms)', re.I), 'OT'),
+    (re.compile(r'^(?:\(\d+\)|8\.1\.5)\s+.*(?:\(IO\s+alarm\)|Memory file alarms)', re.I), 'IO'),
+    (re.compile(r'^(?:\(\d+\)|8\.1\.6)\s+.*(?:\(PW\s+alarm\)|Alarms requiring power to be turned off)', re.I), 'PW'),
+    (re.compile(r'^(?:\(\d+\)|8\.1\.7)\s+.*(?:\(SP\s+alarm\)|Spindle alarms)', re.I), 'SP'),
+    (re.compile(r'^(?:\(\d+\)|8\.1\.8)\s+.*(?:\(OH\s+alarm\)|Overheat alarms)', re.I), 'OH'),
+    (re.compile(r'^(?:\(\d+\)|8\.1\.9)\s+.*(?:\(DS\s+alarm\)|Other alarms)', re.I), 'DS'),
+    (re.compile(r'^(?:\(\d+\)|8\.1\.10)\s+.*(?:\(IE\s+alarm\)|Malfunction prevention)', re.I), 'IE'),
+    (re.compile(r'^(?:A\.2\.1|8\.5)\b', re.I), 'PMC'),
+    (re.compile(r'^A\.2\.2\b', re.I), 'PMC_SYS'),
+    (re.compile(r'^A\.2\.3\b', re.I), 'SKIP'),
+    (re.compile(r'^A\.2\.4\b', re.I), 'SKIP'),
+    (re.compile(r'^(?:A\.3|8\.2)\s+ALARM LIST\s*\(\s*SERIAL SPINDLE', re.I), 'SP'),
+    (re.compile(r'^(?:A\.4|8\.3|8\.7)\b', re.I), 'SKIP'),
 ]
 
 FANUC_CODE_RE = re.compile(
     r'^(?:(PS|BG|SR|SW|SV|OT|IO|PW|SP|OH|DS|IE)(\d{3,4})|(ER|WN)(\d{2})|(\d{4}))(?:\s+(.*))?$'
 )
+FANUC_TITLE_DESC_SPLIT = re.compile(
+    r'^([A-Z0-9_ :/\-().,*+#&\'"]{3,}?)\s+((?:[A-Z][a-z]|A\s+[a-z]|I\s+[a-z]|1\)|1\.|\(1\)|-\s+[A-Z]).*)$'
+)
+FANUC_REMEDY_START = re.compile(
+    r'(?:^|(?<=[.!?])\s+)'
+    r'(?=(?:Check|Modify|Correct|Replace|Confirm|Verify|Turn\s+off|Turn\s+on|Set\b|Change|Reprogram|Perform|'
+    r'Clear|Contact|Reduce|Remove|Consult|Improve|Eliminate|Investigate|Reset|Execute|Specify|Review|Inspect|'
+    r'Adjust|Ensure|Use\b|Reconnect|Delete|Please\b|Either\b|Refer\s+to|See\s+(?:Section|Chapter|the|parameter|DGN)|'
+    r'Release|Separate|Make\s+sure|Do\s+not\b|Take\s+(?:appropriate|necessary|the\s+action)|Be\s+sure\s+to|'
+    r'Press\b|Select\b|Enter\b|Switch\b|Power\s+(?:off|on)|Restart|Cancel\b|Move\b|Disable|Enable|Return\b|'
+    r'Input\b|Output\b|Mount\b|Install|Tighten|Clean|Close\b|Open\b|Stop\b|Start\b|Divide|Increase|Decrease|'
+    r'Limit\b|Keep\b|Avoid|Retry|After\s+(?:checking|correcting|modifying|replacing|turning|setting|canceling|completing)|'
+    r'To\s+(?:clear|cancel|release|reset|perform|enable|avoid|prevent|suppress|recover|resume|restore|continue)|'
+    r'The\s+[\w\s\-]{1,40}\s+can\s+be\s+(?:suppressed|canceled|cleared|reset|released|avoided)|'
+    r'When\s+this\s+alarm\s+occurs|If\s+this\s+alarm\s+(?:occurs|is\s+issued|persists|recurs))\b)',
+    re.I,
+)
 
 
 def _split_fanuc_cause_remedy(desc):
-    """Best-effort split of a Fanuc alarm description into (cause, remedy)."""
-    s = clean_text(desc, 900)
+    """Split a Fanuc alarm description into (cause, remedy) wherever an action/remedy sentence begins."""
+    s = clean_text(desc, 950)
     if not s:
         return '', ''
-    # Common Fanuc remedy sentence starters
-    m = re.search(
-        r'(?<=[.!?])\s+(?=(?:Check|Modify|Correct|Replace|Confirm|Verify|Turn\s+off|Turn\s+on|Set\s+parameter|Change|Reprogram|Perform|Clear|Contact|Reduce|Remove|Consult|Improve|Eliminate|Investigate|Reset|Execute|Specify|Review|Inspect|Adjust|Ensure|Use|Reconnect)\b)',
-        s,
-    )
-    if m:
-        return clean_text(s[:m.start()], 500), clean_text(s[m.start():], 500)
+    # Prefer a remedy sentence after a cause sentence; if the whole text starts with a remedy verb, keep cause empty or brief.
+    for m in FANUC_REMEDY_START.finditer(s):
+        pos = m.start()
+        if pos > 15:
+            return clean_text(s[:pos], 500), clean_text(s[pos:], 550)
+    # Check if the entire description is itself an imperative remedy (e.g. "Turn off power and check...")
+    if FANUC_REMEDY_START.match(s):
+        return '', clean_text(s, 550)
     return clean_text(s, 550), ''
 
 
@@ -306,9 +334,8 @@ def parse_fanuc_alarm_pages(pages_frags, controller, manual_id):
                     flush()
                     cur = {'code': code, 'cat': cat, 'mode': mode, 'page': page_no, 'title': [], 'desc': [], 'remedy': []}
                     if rest:
-                        # Sometimes the whole "CODE MESSAGE Description" lands in one fragment
                         if mode == 'cnc':
-                            m_split = re.match(r'^([A-Z0-9_ :/\-().,*+#&\'"]{3,}?)\s+([A-Z][a-z].*)$', rest)
+                            m_split = FANUC_TITLE_DESC_SPLIT.match(rest)
                             if m_split:
                                 cur['title'].append(m_split.group(1).strip())
                                 cur['desc'].append(m_split.group(2).strip())
@@ -325,7 +352,6 @@ def parse_fanuc_alarm_pages(pages_frags, controller, manual_id):
                             elif x < 210:
                                 cur['title'].append(t)
                             else:
-                                # SP indication + start of remedy sometimes merged in one fragment (e.g. '03 1 Replace...')
                                 rm = re.match(r'^[0-9A-F]{2}\s+(.+)$', t)
                                 if rm:
                                     cur['remedy'].append(rm.group(1))
@@ -340,7 +366,12 @@ def parse_fanuc_alarm_pages(pages_frags, controller, manual_id):
                             if x >= desc_x:
                                 cur['desc'].append(t)
                             else:
-                                cur['title'].append(t)
+                                m_split = FANUC_TITLE_DESC_SPLIT.match(t)
+                                if m_split:
+                                    cur['title'].append(m_split.group(1).strip())
+                                    cur['desc'].append(m_split.group(2).strip())
+                                else:
+                                    cur['title'].append(t)
                     continue
 
             # Continuation row of current alarm
@@ -372,6 +403,151 @@ def parse_fanuc_alarm_pages(pages_frags, controller, manual_id):
                         else:
                             cur['desc'].append(t)
 
+    flush()
+    return entries
+
+
+def parse_fanuc_troubleshooting_pages(pages_text):
+    """Parse Fanuc Maintenance Manual Troubleshooting chapter (Ch. 10/11) -> {code: (cause, remedy, page)}."""
+    sec_re = re.compile(r'^(?:\d+\.\d+\s+)?ALARM\s+((?:PS|SR|SV|DS|OH|OT|SP|PW)\d{4})(?:\s+TO\s+(?:PS|SR|SV|DS|OH|OT|SP|PW)?(\d{4}))?', re.I)
+    out = {}
+    cur_codes = []
+    cur_page = 0
+    section = 'cause'
+    cause_lines, rem_lines = [], []
+
+    def flush():
+        if not cur_codes:
+            return
+        cause = clean_text(' '.join(cause_lines), 450)
+        rem = clean_text(' '.join(rem_lines), 580)
+        if not rem and cause:
+            cause, rem = _split_fanuc_cause_remedy(cause)
+        if rem or cause:
+            for c in cur_codes:
+                out[c] = (cause, rem, cur_page)
+
+    for page_no, text in pages_text:
+        if not text:
+            continue
+        for raw_line in text.splitlines():
+            s = raw_line.strip()
+            if not s or re.fullmatch(r'-?\s*\d{1,4}\s*-?', s) or 'TROUBLESHOOTING' in s and ('B-6394' in s or 'B-6448' in s):
+                continue
+            if '.....' in s:
+                continue
+            m = sec_re.match(s)
+            if m:
+                code1 = m.group(1).upper()
+                # Consecutive ALARM headings share the same troubleshooting section (e.g. SV0462 + SV0463)
+                if cur_codes and not cause_lines and not rem_lines:
+                    cur_codes.append(code1)
+                else:
+                    flush()
+                    cur_codes = [code1]
+                    cur_page = page_no
+                    section = 'cause'
+                    cause_lines, rem_lines = [], []
+                if m.group(2):
+                    pref = code1[:2]
+                    n1, n2 = int(code1[2:]), int(m.group(2))
+                    if 0 < n2 - n1 <= 10:
+                        for n in range(n1 + 1, n2 + 1):
+                            cur_codes.append(f'{pref}{n:04d}')
+                continue
+            # Stop current alarm section on a new numbered section without ALARM
+            if re.match(r'^\d+\.\d+(?:\.\d+)?\s+[A-Z]', s) and cur_codes:
+                flush()
+                cur_codes = []
+                cause_lines, rem_lines = [], []
+                continue
+            if not cur_codes:
+                continue
+            low = s.lower()
+            if low in ('countermeasures', 'countermeasure', 'check items', 'action', 'actions', 'remedy'):
+                section = 'remedy'
+                continue
+            if low in ('causes and countermeasures', 'cause and countermeasure'):
+                section = 'both'
+                continue
+            if low.startswith('related parameter') or low.startswith('- example of connection'):
+                section = 'skip'
+                continue
+            if section == 'skip':
+                continue
+            if section == 'remedy':
+                rem_lines.append(s)
+            elif section == 'both':
+                if s.startswith(('•', '1 ', '2 ', '3 ', '(1)', '(2)')):
+                    rem_lines.append(s)
+                elif s.startswith('- ') and s not in ('- VRDY',):
+                    section = 'remedy'
+                    rem_lines.append(s)
+                else:
+                    cause_lines.append(s)
+            else:
+                cause_lines.append(s)
+    flush()
+    return out
+
+
+def parse_fanuc_amp_troubleshooting_pages(pages_text, controllers, manual_id):
+    """Parse FANUC B-65515EN Part II Section 4 (Troubleshooting and Action) -> list of alarm_refs tuples."""
+    hdr_re = re.compile(r'^4\.\d+\.\d+\s+(.+?)\(((?:(?:SV|SP)\d{4}(?:\s*,\s*)?)+)\)', re.I)
+    entries = []
+    seen = set()
+    cur = None
+    mode = 'skip'
+
+    def flush():
+        nonlocal cur
+        if not cur:
+            return
+        title = clean_text(cur['title'], 140)
+        cause = clean_text(' '.join(cur['meaning']), 450)
+        remedy = clean_text(' '.join(cur['action']), 600)
+        if cause or remedy:
+            for code in cur['codes']:
+                cat = code[:2]
+                code_num = str(int(code[2:]))
+                for ctrl in controllers:
+                    k = (ctrl, code)
+                    if k not in seen:
+                        seen.add(k)
+                        entries.append((ctrl, code, code_num, cat, title, cause, remedy, manual_id, cur['page']))
+        cur = None
+
+    for page_no, text in pages_text:
+        if not text:
+            continue
+        for raw_line in text.splitlines():
+            s = raw_line.strip()
+            if not s or re.fullmatch(r'-?\s*\d{1,4}\s*-?', s):
+                continue
+            if s.startswith(('B-65515EN', '4. TROUBLESHOOTING', 'AND ACTION', 'TROUBLESHOOTING', 'FOR THE αi-B', '© MyFANUC')):
+                continue
+            m = hdr_re.match(s)
+            if m:
+                flush()
+                codes = [c.upper() for c in re.findall(r'(?:SV|SP)\d{4}', m.group(2), re.I)]
+                cur = {'codes': codes, 'title': m.group(1).strip(), 'meaning': [], 'action': [], 'page': page_no}
+                mode = 'meaning'
+                continue
+            if cur is None:
+                continue
+            if re.match(r'^\(1\)\s*Meaning', s, re.I):
+                mode = 'meaning'
+                continue
+            if re.match(r'^\(2\)\s*(?:Cause and troubleshooting|Action|Remedy|Troubleshooting)', s, re.I):
+                mode = 'action'
+                continue
+            if re.match(r'^4\.\d+\s+[A-Z]', s):
+                flush()
+                continue
+            if mode == 'meaning':
+                cur['meaning'].append(s)
+            elif mode == 'action':
+                cur['action'].append(s)
     flush()
     return entries
 
@@ -944,6 +1120,20 @@ def _extract_manual(spec, pdf_path, manuals_root):
     kind = spec['kind']
 
     if kind == 'fanuc_alarms':
+        # Chapter 10/11 Troubleshooting (rich Countermeasures & Check items for key alarms)
+        st, et = _find_page_range(
+            reader,
+            lambda t: 'TROUBLESHOOTING' in t.upper() and ('ALARM SR0085' in t.upper() or 'ALARM SV0401' in t.upper() or 'ALARM DS0300' in t.upper()),
+            lambda t: ('APPENDIX' in t.upper() and 'ALARM LIST' in t.upper()) or 'SYSTEM ALARMS DETECTED BY HARDWARE' in t.upper() or 'MOTOR/DETECTOR/AMPLIFIER' in t.upper(),
+            step=5,
+            search_start=int(total_pages * 0.6),
+        )
+        trouble = {}
+        if et > st:
+            # Start a few pages earlier to catch SR0085/PS0090 if probe hit SV0401
+            st = max(0, st - 8)
+            trouble = parse_fanuc_troubleshooting_pages([(i + 1, reader.pages[i].extract_text() or '') for i in range(st, et)])
+
         # Appendix A Alarm List
         s, e = _find_page_range(
             reader,
@@ -955,6 +1145,33 @@ def _extract_manual(spec, pdf_path, manuals_root):
         if e > s:
             pages = [(i + 1, page_fragments(reader.pages[i])) for i in range(s, e)]
             alarms = parse_fanuc_alarm_pages(pages, spec['controller'], spec['id'])
+        if trouble:
+            enriched = []
+            for row in alarms:
+                ctrl, code, code_num, cat, title, cause, remedy, mid, pg = row
+                if code in trouble:
+                    t_cause, t_rem, t_pg = trouble[code]
+                    if t_rem:
+                        remedy = f'{t_rem} (See Troubleshooting p.{t_pg})' if not remedy else f'{remedy} {t_rem} (p.{t_pg})'
+                    if not cause and t_cause:
+                        cause = t_cause
+                    row = (ctrl, code, code_num, cat, title, cause, clean_text(remedy, 620), mid, pg)
+                enriched.append(row)
+            alarms = enriched
+
+    elif kind == 'fanuc_amp':
+        # B-65515EN Part II Section 4 (Servo / Power Supply / Spindle Amplifier Troubleshooting and Action)
+        s, e = _find_page_range(
+            reader,
+            lambda t: '4.1.2' in t and 'SV0437' in t and '.....' not in t,
+            lambda t: '5 REPLACEMENT' in t.upper() or 'PART III' in t.upper() or 'III. START-UP' in t.upper(),
+            step=5,
+            search_start=90,
+        )
+        if e > s:
+            pages = [(i + 1, reader.pages[i].extract_text() or '') for i in range(s, e)]
+            ctrls = spec.get('controllers') or (spec['controller'],)
+            alarms = parse_fanuc_amp_troubleshooting_pages(pages, ctrls, spec['id'])
 
     elif kind == 'fanuc_handbook':
         # Chapter 8 Alarm List (supplements Maintenance Manual) + Chapter 9.1.2 Signal List (G/F)
@@ -1047,6 +1264,19 @@ def build(manuals_root=manuals_db.MANUALS_ROOT, output_db=manuals_db.DB_PATH, ca
         )
     if not manuals:
         raise SystemExit(f'No supported manuals found in {root}')
+    # Enrich any alarm entry lacking a remedy using another manual for the same controller & code (e.g. B-65515EN -> B-64485EN).
+    remedy_by_key = {}
+    for row in alarms:
+        ctrl, code, _, _, _, _, rem, mid, pg = row
+        if rem and (ctrl, code) not in remedy_by_key:
+            remedy_by_key[(ctrl, code)] = (rem, mid, pg)
+    alarms = [
+        (r[0], r[1], r[2], r[3], r[4], r[5],
+         f"{remedy_by_key[(r[0], r[1])][0]} ({remedy_by_key[(r[0], r[1])][1]} p.{remedy_by_key[(r[0], r[1])][2]})",
+         r[7], r[8])
+        if not r[6] and (r[0], r[1]) in remedy_by_key else r
+        for r in alarms
+    ]
     out = manuals_db.write_db(manuals, alarms, signals, output_db)
     print(
         f"Manuals database ready: {out} ({out.stat().st_size / 1e6:.2f} MB) | "

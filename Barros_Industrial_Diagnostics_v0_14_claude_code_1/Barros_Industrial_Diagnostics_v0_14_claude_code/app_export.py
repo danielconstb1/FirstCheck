@@ -114,7 +114,9 @@ def export_manuals(out, path=manuals_db.DB_PATH, controllers=None):
     for m in manuals_db.list_manuals(path=path):
         if controllers is None or m['controller'] in controllers: by_ctrl[m['controller']][m['id']] = m['title']
     for ctrl, titles in sorted(by_ctrl.items()):
-        rows = [[a['code'], a['category'], a['title'], a['cause'], a['remedy'], a['manual_id'], a['page']] for a in manuals_db.all_alarms(ctrl, path=path)]
+        all_rows = manuals_db.all_alarms(ctrl, path=path)
+        for a in all_rows: titles.setdefault(a['manual_id'], a['manual_title'])
+        rows = [[a['code'], a['category'], a['title'], a['cause'], a['remedy'], a['manual_id'], a['page']] for a in all_rows]
         payload = {'controller': ctrl, 'label': manuals_db.controller_label(ctrl), 'manuals': titles, 'alarms': rows}
         p = out / f'manuals_{ctrl}.js'
         p.write_text('BARROS.manuals(' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')).replace('\u2028', ' ').replace('\u2029', ' ') + ');', encoding='utf-8')

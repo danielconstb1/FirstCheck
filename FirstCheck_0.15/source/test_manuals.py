@@ -72,6 +72,36 @@ class ParserTests(unittest.TestCase):
         self.assertIn('ER32', by_code)
         self.assertEqual(by_code['ER32'][3], 'PMC')
 
+    def test_fanuc_troubleshooting_and_amp_remedies(self):
+        ch10 = """10.18 ALARM OH0700 (OVERHEAT: CONTROL UNIT)
+Causes and Countermeasures
+This alarm is issued if the ambient temperature of the CNC control unit is abnormally high.
+- Ambient temperature
+Take appropriate action to the cabinet so that the temperature falls within the proper range.
+10.19 ALARM OH0701 (OVERHEAT: FAN MOTOR)
+Causes and Countermeasures
+This alarm is issued if a fan motor stops.
+- Fan motors
+If this alarm is issued, replace the fan motor.
+"""
+        tr = mi.parse_fanuc_troubleshooting_pages([(765, ch10)])
+        self.assertIn('OH0700', tr)
+        self.assertIn('Take appropriate action', tr['OH0700'][1])
+        self.assertIn('replace the fan motor', tr['OH0701'][1])
+
+        amp = """4.2.1 Blinking Alarm Code 1, 1 (SV0444)
+(1) Meaning
+The internal cooling fan in the servo amplifier has stopped.
+(2) Cause and troubleshooting
+(a) Check whether there is any foreign material in the fan.
+(b) Replace the fan motor.
+© MyFANUC ABC123456789
+"""
+        rows = mi.parse_fanuc_amp_troubleshooting_pages([(115, amp)], ('fanuc_31ia', 'fanuc_31ib'), 'B-65515EN')
+        self.assertEqual(len(rows), 2)
+        self.assertIn('Replace the fan motor', rows[0][6])
+        self.assertNotIn('MyFANUC', rows[0][6])
+
     def test_fanuc_signal_parser(self):
         self.assertEqual(mi.expand_fanuc_addresses('G008#4'), ['G8.4'])
         self.assertEqual(mi.expand_fanuc_addresses('G018#0 to #3'), ['G18.0', 'G18.1', 'G18.2', 'G18.3'])
