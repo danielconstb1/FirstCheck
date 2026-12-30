@@ -79,4 +79,25 @@ class AppExportTests(unittest.TestCase):
             self.assertTrue((docs / 'manifest.json').is_file())
             self.assertTrue((docs / 'sw.js').is_file())
 
+    def test_docs_onedrive_download_ui(self):
+        docs = Path(__file__).resolve().parents[2] / 'docs'
+        if not docs.is_dir():
+            self.skipTest('docs/ directory not present')
+        app_js = (docs / 'app.js').read_text(encoding='utf-8')
+        style_css = (docs / 'style.css').read_text(encoding='utf-8')
+        expected_url = 'https://scaniaazureservices-my.sharepoint.com/:f:/g/personal/daniel_x_barros_scania_com/IgDnHH1HBOwXRIsdpH0YnrpDAfOzxMMJ8I8MJBYqjgoRAfA?e=O43eLe'
+        self.assertIn(expected_url, app_js)
+        self.assertIn('class="next link-btn"', app_js)
+        self.assertIn('target="_blank" rel="noopener">Download data package</a>', app_js)
+        self.assertIn('Download the data package (.zip) with your Scania account and save it in Files.', app_js)
+        self.assertIn('Come back here and load it.', app_js)
+        # Ensure both the first-time setup screen and the sector screen card include steps + download button before loadZipBtn
+        setup_block = app_js.split('function setupScreen', 1)[1].split('function triggerZipImport', 1)[0]
+        sector_block = app_js.split('function sectorList', 1)[1].split('function alarmRow', 1)[0]
+        for label, block in (('setupScreen', setup_block), ('sectorList', sector_block)):
+            self.assertIn('DATA_STEPS', block, f'{label} missing 2-step instructions')
+            self.assertIn('DATA_DOWNLOAD_BTN', block, f'{label} missing download button')
+            self.assertLess(block.index('DATA_DOWNLOAD_BTN'), block.index('id="loadZipBtn"'), f'{label} download button should be above loadZipBtn')
+        self.assertIn('.link-btn', style_css)
+
 if __name__ == '__main__': unittest.main()

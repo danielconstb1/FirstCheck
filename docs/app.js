@@ -33,14 +33,19 @@ var BARROS = (function () {
     if (m.manuals) bits.push(m.manuals + ' manual PDFs');
     return (bits.length ? bits.join(' · ') : 'Loaded') + ' · ' + m.filename + (m.importedAt ? ' (' + m.importedAt + ')' : '');
   }
+  var DATA_URL = 'https://scaniaazureservices-my.sharepoint.com/:f:/g/personal/daniel_x_barros_scania_com/IgDnHH1HBOwXRIsdpH0YnrpDAfOzxMMJ8I8MJBYqjgoRAfA?e=O43eLe';
+  var DATA_STEPS = '<ol class="web-steps"><li>Download the data package (.zip) with your Scania account and save it in Files.</li><li>Come back here and load it.</li></ol>';
+  var DATA_DOWNLOAD_BTN = '<a class="next link-btn" href="' + DATA_URL + '" target="_blank" rel="noopener">Download data package</a>';
   function setupScreen(errText) {
     header('FirstCheck', 'Offline Web App · No data on server', false); el('look').hidden = false; tabs(null); tools('');
     view.innerHTML = '<div class="sum"><div class="web-box"><h3>Load your offline data package</h3>' +
-      '<p>No factory backups, databases or PDFs are hosted online. Pick your exported FirstCheck ZIP from Files or Google Drive — it stays locally on this device for offline use.</p>' +
-      '<ol class="web-steps"><li>Tap <b>Load Data Package (.zip)</b> below.</li><li>Choose <b>firstcheck-web-data.zip</b> (fast, alarms &amp; ladder) or <b>firstcheck-web-full.zip</b> (includes drawings &amp; manual PDFs).</li><li>On iPhone Safari, tap Share &rarr; <b>Add to Home Screen</b> for full-screen offline use.</li></ol>' +
+      '<p>No factory backups, databases or PDFs are hosted online. Choose <b>firstcheck-web-data.zip</b> (alarms &amp; ladder) or <b>firstcheck-web-full.zip</b> (includes drawings &amp; manual PDFs) — it stays locally on this device for offline use.</p>' +
+      DATA_STEPS +
       (errText ? '<p class="alert">' + esc(errText) + '</p>' : '') +
+      DATA_DOWNLOAD_BTN +
       '<button class="next" id="loadZipBtn">Load Data Package (.zip)</button>' +
       '<div class="web-prog" id="zipProg" hidden><progress id="zipBar" max="100" value="0"></progress><p id="zipMsg"></p></div>' +
+      '<p class="quiet">Tip: On iPhone Safari, tap Share &rarr; <b>Add to Home Screen</b> for full-screen offline use.</p>' +
       '</div><p class="quiet">Created by Daniel Barros · Read-only offline viewer</p></div>';
   }
   function triggerZipImport(file) {
@@ -144,7 +149,7 @@ var BARROS = (function () {
     if (!machines.length && window.BARROS_STORE) { setupScreen(); return; }
     header('FirstCheck', 'Choose the sector', false); el('look').hidden = false; tabs(null); tools('');
     view.innerHTML = '<div class="grid one">' + sectors.map(function (s) { return '<button class="card" data-go="#/' + s.id + '"><b>' + esc(s.id) + '</b><span>' + esc(s.title) + '<br>' + machines.filter(function (m) { return m.sector === s.id; }).length + ' machines</span></button>'; }).join('') + '</div>' +
-      (window.BARROS_STORE ? '<div class="sum"><div class="web-box"><h3>Offline data on this device</h3><p class="quiet">' + esc(webMetaLine()) + '</p><button class="next" id="loadZipBtn">Load / Update Data (.zip)</button><div class="web-prog" id="zipProg" hidden><progress id="zipBar" max="100" value="0"></progress><p id="zipMsg"></p></div></div></div>' : '') +
+      (window.BARROS_STORE ? '<div class="sum"><div class="web-box"><h3>Offline data on this device</h3><p class="quiet">' + esc(webMetaLine()) + '</p>' + DATA_STEPS + DATA_DOWNLOAD_BTN + '<button class="next" id="loadZipBtn">Load / Update Data (.zip)</button><div class="web-prog" id="zipProg" hidden><progress id="zipBar" max="100" value="0"></progress><p id="zipMsg"></p></div></div></div>' : '') +
       '<p class="count">Created by Daniel Barros</p>';
   }
 
@@ -461,7 +466,7 @@ var BARROS = (function () {
     header('Display & language', 'FirstCheck 0.15 · Offline', true); tabs(null); tools('');
     view.innerHTML = '<div class="sum"><h3>Alarm language</h3><div class="chips">'+['ENG','SWE','GER'].map(function(k){return '<button data-prefer="'+k+'" class="'+(speech()===k?'on':'')+'">'+k+'</button>';}).join('')+'</div><p class="quiet">Uses the available alarm text when a translation is missing.</p><button class="next" id="sizeToggle">'+(document.documentElement.classList.contains('large')?'Standard text':'Larger text')+'</button><h3>Color</h3><div class="colors">' + LOOK.colors.map(function (c, i) { return '<button data-color="' + i + '" aria-label="' + c[1] + '"' + (i === LOOK.now.c ? ' class="on"' : '') + '><i style="background:' + c[0] + '"></i></button>'; }).join('') +
       '</div><h3>Screen</h3><div class="two">' + [['dark', 'Dark'], ['light', 'Light']].map(function (x) { return '<button data-mode="' + x[0] + '"' + (x[0] === LOOK.now.m ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>' +
-      (window.BARROS_STORE ? '<div class="web-box" style="margin-top:22px"><h3>Offline data (.zip)</h3><p class="quiet">' + esc(webMetaLine()) + '</p><button class="next" id="loadZipBtn">Load / Update Data (.zip)</button><div class="web-prog" id="zipProg" hidden><progress id="zipBar" max="100" value="0"></progress><p id="zipMsg"></p></div>' + (machines.length ? '<button class="btn-danger" id="clearDataBtn">Clear offline data from this device</button>' : '') + '</div>' : '') +
+      (window.BARROS_STORE ? '<div class="web-box" style="margin-top:22px"><h3>Offline data (.zip)</h3><p class="quiet">' + esc(webMetaLine()) + '</p>' + DATA_STEPS + DATA_DOWNLOAD_BTN + '<button class="next" id="loadZipBtn">Load / Update Data (.zip)</button><div class="web-prog" id="zipProg" hidden><progress id="zipBar" max="100" value="0"></progress><p id="zipMsg"></p></div>' + (machines.length ? '<button class="btn-danger" id="clearDataBtn">Clear offline data from this device</button>' : '') + '</div>' : '') +
       '</div>';
   }
 
