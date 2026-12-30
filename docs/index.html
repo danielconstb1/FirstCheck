@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FirstCheck">
+<meta name="theme-color" content="#0e1318">
+<title>FirstCheck</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script src="look.js"></script>
+</head>
+<body>
+<header id="bar"><button id="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><div id="heads"><h1 id="title">FirstCheck</h1><p id="sub"></p></div><button id="sun" aria-label="Toggle light and dark"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button><button id="star" aria-label="Favorite" hidden><svg viewBox="0 0 24 24"><path d="m12 3 3 6 6 1-4.500 4.500 1 6.500L12 18l-5.500 3 1-6.500L3 10l6-1z"/></svg></button><button id="look" aria-label="Display and language" data-go="#/look" hidden><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16M8 3v4M16 10v4M10 17v4"/></svg></button></header>
+<nav id="tabs" hidden></nav>
+<div id="tools" hidden></div>
+<main id="view"></main>
+<nav id="menu" hidden></nav>
+<input type="file" id="zipPicker" accept=".zip,application/zip" hidden>
+<script src="web_store.js"></script>
+<script src="ladder.js"></script>
+<script src="app.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('./sw.js').catch(function () {});
+}
+</script>
+</body>
+</html>

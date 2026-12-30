@@ -1,8 +1,8 @@
 """Data of the Android viewer: one JavaScript file per machine, made from the ready database. Read-only viewer, no import."""
-import json, shutil, sys
+import argparse, json, os, shutil, sys, tempfile, time, zipfile
 from collections import defaultdict, deque
 from pathlib import Path
-import alarm_notes, diagnostics as d, machine_db, manuals_db, maximo_link, parts_db, sectors, sensor_pictures, user_comments
+import alarm_notes, diagnostics as d, machine_db, make_portable, manuals_db, maximo_link, parts_db, product, sectors, sensor_pictures, user_comments
 from diagnostics import io_direction
 from ladder_view import LadderIndex, addresses_of, candidates, protected_note
 from summary_view import alarm_text, concise, plc_name, signal_info, symbol_parts
@@ -132,5 +132,69 @@ def export_all(out):
     (Path(out) / 'machines.js').write_text('BARROS.machines(' + json.dumps({'built': built, 'sectors': [{'id': s.name, 'title': s.title} for s in there], 'list': index}, ensure_ascii=False) + ');', encoding='utf-8')
     return rows
 
+def _web_drawing_files(root, dbs=None):
+    rows = []
+    for db in dbs or [s.db for s in sectors.available()]:
+        with machine_db._open(db) as con:
+            rows += con.execute("SELECT DISTINCT machine, path FROM sources WHERE kind='drawing'").fetchall()
+    return {m: f for m, p in rows if (f := make_portable.from_root(root, p)).exists()}
+
+
+def _web_manual_files(db_path=manuals_db.DB_PATH):
+    out = {}
+    for m in manuals_db.list_manuals(path=db_path):
+        pdf = manuals_db.resolve_pdf(m, db_path)
+        if pdf and pdf.is_file():
+            out[m['id']] = pdf
+    return out
+
+
+def export_web_zip(zip_path, root=None, include_pdfs=False, manuals_path=manuals_db.DB_PATH):
+    """Export offline browser/iPhone PWA data package (.zip) for client-side loading into IndexedDB."""
+    zip_path = Path(zip_path).resolve()
+    zip_path.parent.mkdir(parents=True, exist_ok=True)
+    root = Path(root).resolve() if root else Path(__file__).resolve().parents[2]
+    tmp_zip = zip_path.with_suffix(zip_path.suffix + '.tmp')
+    with tempfile.TemporaryDirectory() as tmp:
+        data_dir = Path(tmp) / 'data'
+        rows = export_all(data_dir)
+        drawings = _web_drawing_files(root) if include_pdfs else {}
+        m_pdfs = _web_manual_files(manuals_path) if include_pdfs else {}
+        meta = {
+            'name': product.NAME,
+            'version': product.VERSION,
+            'built_at': time.strftime('%Y-%m-%dT%H:%M:%S'),
+            'machines': len(rows),
+            'alarms': sum(r[1] for r in rows),
+            'drawings': len(drawings),
+            'manuals': len(m_pdfs),
+            'include_pdfs': bool(include_pdfs),
+        }
+        with zipfile.ZipFile(tmp_zip, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            zf.writestr('manifest_data.json', json.dumps(meta, indent=2))
+            for f in sorted(data_dir.rglob('*')):
+                if f.is_file():
+                    zf.write(f, 'data/' + f.relative_to(data_dir).as_posix(), zipfile.ZIP_DEFLATED, 6)
+            # Store PDFs uncompressed so iPhone Safari loads them rapidly with minimal memory.
+            for m, f in sorted(drawings.items()):
+                zf.write(f, f'drawings/{m}.pdf', zipfile.ZIP_STORED)
+            for mid, f in sorted(m_pdfs.items()):
+                zf.write(f, f'manuals/{mid}.pdf', zipfile.ZIP_STORED)
+    os.replace(tmp_zip, zip_path)
+    return zip_path, meta
+
+
 if __name__ == '__main__':
-    for r in export_all(sys.argv[1]): print(*r[:7])
+    if len(sys.argv) >= 2 and sys.argv[1].startswith('--'):
+        ap = argparse.ArgumentParser(description='Export FirstCheck data for Android or iPhone Web PWA (.zip).')
+        ap.add_argument('--web-zip', required=True, help='Output .zip path (e.g. firstcheck-web-data.zip)')
+        ap.add_argument('--root', default=str(Path(__file__).resolve().parents[2]), help='Root folder for drawings lookup')
+        ap.add_argument('--include-pdfs', action='store_true', help='Also bundle electrical drawings and manual PDFs')
+        args = ap.parse_args()
+        out_p, meta = export_web_zip(args.web_zip, root=args.root, include_pdfs=args.include_pdfs)
+        print(
+            f"Web package ready: {out_p} ({out_p.stat().st_size / 1e6:.2f} MB) | "
+            f"{meta['machines']} machines, {meta['alarms']} alarms, {meta['drawings']} drawings, {meta['manuals']} manuals"
+        )
+    else:
+        for r in export_all(sys.argv[1]): print(*r[:7])
