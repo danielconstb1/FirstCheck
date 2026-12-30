@@ -273,7 +273,7 @@ class LookupAndIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         self.pdf_f = self.root / 'Manuals' / 'Fanuc' / 'B-64485EN.pdf'
         self.pdf_f.parent.mkdir(parents=True)
         self.pdf_f.write_bytes(b'%PDF-1.4\n')
