@@ -81,9 +81,9 @@ CREATE INDEX alarm_refs_ctrl_num ON alarm_refs(controller, code_num);
 CREATE INDEX signal_refs_ctrl_addr ON signal_refs(controller, address);
 '''
 
-FANUC_SIG = re.compile(r'^([GFXY])0*(\d+)(?:[.#]([0-7]))?$', re.I)
+FANUC_SIG = re.compile(r'^([GFXYR])0*(\d+)(?:[.#]([0-7]))?$', re.I)
 SIEMENS_SIG = re.compile(r'^DB0*(\d+)\.DB([XBWD])0*(\d+)(?:\.([0-7]))?$', re.I)
-FANUC_PREFIX_ALARM = re.compile(r'^(PS|BG|SR|SW|SV|OT|IO|PW|SP|OH|DS|IE|ER|WN|EX|SYS)0*(\d+)$', re.I)
+FANUC_PREFIX_ALARM = re.compile(r'^(PS|BG|SR|SW|SV|OT|IO|PW|SP|OH|DS|IE|ERR|ER|WN|EX|SYS)0*(\d+)$', re.I)
 SINAMICS_ALARM = re.compile(r'^([FANC])0*(\d+)$', re.I)
 
 
@@ -229,9 +229,9 @@ def canonical_signal(controller, address):
             return []
         area, byte_s, bit = m.groups()
         area = area.upper()
-        if area not in ('G', 'F'):
-            return []
         byte_n = int(byte_s)
+        if area not in ('G', 'F') and not (area == 'R' and 9000 <= byte_n <= 9499):
+            return []
         if bit is not None:
             return [f'{area}{byte_n}.{bit}', f'{area}{byte_n}']
         return [f'{area}{byte_n}']
@@ -294,7 +294,7 @@ def _alarm_candidates(controller, code):
         m = FANUC_PREFIX_ALARM.fullmatch(raw)
         if m:
             pref, num = m.group(1).upper(), int(m.group(2))
-            if pref in ('ER', 'WN'):
+            if pref in ('ER', 'WN', 'ERR'):
                 exact.extend([f'{pref}{num:02d}', f'{pref}{num}'])
             elif pref == 'SYS':
                 exact.append(f'SYS{num:03d}')

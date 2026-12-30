@@ -76,7 +76,7 @@ def main(argv=None):
     if a.keep_databases: say('Coverage'); rows, snap, lost, gained = checked()
     else: say('Databases from the backups, then coverage'); rows, snap, lost, gained = with_way_back(databases(), CODE / 'data' / 'before_release', lambda: rebuild(root, catalog), checked)
     say('Portable folder, exe and APKs'); exe_cmd = ['make_exe.py', root] + (['--include-manuals'] if a.include_manuals else []); run(exe_cmd, ['build_android.py', root])
-    files = [root / make_exe.NAME, *(root / build_android.FOLDER / n for n in build_android.APKS)]
+    files = [root / make_exe.NAME, *(root / build_android.FOLDER / product.VERSION / n for n in build_android.APKS)]
     page = manifest(root, folder, files, rows, lost, gained, started); coverage.save_known(folder, snap)
     say(f'RELEASE READY in {(time.time() - started) / 60:.0f} minutes')
     for f in files: print(f'  {f} ({f.stat().st_size / 1e6:.0f} MB)')

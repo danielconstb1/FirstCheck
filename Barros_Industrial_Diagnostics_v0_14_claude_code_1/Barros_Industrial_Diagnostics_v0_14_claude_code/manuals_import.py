@@ -24,8 +24,8 @@ CATALOG = [
         'id': 'B-63945EN',
         'controller': 'fanuc_31ia',
         'title': 'FANUC 31i-A Maintenance Manual (B-63945EN/04)',
-        'rel': 'Fanuc/Maintanance_Manual_31A_B-63945EN_04_08.pdf',
-        'alt': 'FANUC PDF/B-63945EN_04_08.pdf',
+        'rel': 'Fanuc/B-63945EN_04_09.pdf',
+        'alt': 'Fanuc/Maintanance_Manual_31A_B-63945EN_04_08.pdf',
         'kind': 'fanuc_alarms',
     },
     {
@@ -41,8 +41,8 @@ CATALOG = [
         'id': 'B-64485EN',
         'controller': 'fanuc_31ib',
         'title': 'FANUC 31i-B Maintenance Manual (B-64485EN/03)',
-        'rel': 'Fanuc/Maintanance_Manual_31B_B-64485EN_03_03.pdf',
-        'alt': 'FANUC PDF/B-64485EN_03_03.pdf',
+        'rel': 'Fanuc/B-64485EN_03_05.pdf',
+        'alt': 'Fanuc/Maintanance_Manual_31B_B-64485EN_03_03.pdf',
         'kind': 'fanuc_alarms',
     },
     {
@@ -53,7 +53,7 @@ CATALOG = [
         'alt': 'FANUC PDF/B-64487EN_08.pdf',
         'kind': 'fanuc_handbook',
     },
-    # FANUC Servo / Spindle Amplifier Maintenance Manual (applies to 31i-A & 31i-B servo/spindle alarms)
+    # FANUC Servo / Spindle Amplifier & Parameter Manuals (apply to 31i-A & 31i-B)
     {
         'id': 'B-65515EN',
         'controller': 'fanuc_31ib',
@@ -61,6 +61,37 @@ CATALOG = [
         'title': 'FANUC Servo/Spindle Amplifier Maintenance Manual (B-65515EN/01)',
         'rel': 'Fanuc/B-65515EN_01_07.pdf',
         'kind': 'fanuc_amp',
+    },
+    {
+        'id': 'B-65270EN',
+        'controller': 'fanuc_31ib',
+        'controllers': ('fanuc_31ia', 'fanuc_31ib'),
+        'title': 'FANUC AC Servo Motor αi/βi Parameter Manual (B-65270EN/08)',
+        'rel': 'Fanuc/B-65270EN_08.pdf',
+        'kind': 'fanuc_servo_param',
+    },
+    {
+        'id': 'B-65285EN',
+        'controller': 'fanuc_31ia',
+        'controllers': ('fanuc_31ia', 'fanuc_31ib'),
+        'title': 'FANUC αi Series Servo/Spindle Amplifier Maintenance Manual (B-65285EN/04)',
+        'rel': 'Fanuc/B-65285EN_04_10.pdf',
+        'kind': 'fanuc_ai_amp',
+    },
+    {
+        'id': 'B-65280EN',
+        'controller': 'fanuc_31ib',
+        'controllers': ('fanuc_31ia', 'fanuc_31ib'),
+        'title': 'FANUC AC Spindle Motor αi/βi Parameter Manual (B-65280EN/06)',
+        'rel': 'Fanuc/B-65280EN_06.pdf',
+        'kind': 'fanuc_spindle_param',
+    },
+    {
+        'id': 'B-64513EN',
+        'controller': 'fanuc_31ib',
+        'title': 'FANUC 31i-B PMC Programming Manual (B-64513EN/01)',
+        'rel': 'Fanuc/B-64513EN_01.pdf',
+        'kind': 'fanuc_pmc',
     },
     # SIEMENS SINUMERIK 840D sl / SINAMICS S120
     {
@@ -630,6 +661,361 @@ def parse_fanuc_amp_troubleshooting_pages(pages_text, controllers, manual_id):
 
 
 # ---------------------------------------------------------------------------
+# FANUC Servo Parameter Manual (B-65270EN Sec. 4.2), αi Amp Spindle Alarms
+# (B-65285EN Sec. 3.4), Spindle State Errors (B-65280EN App. D.2), and
+# 31i-B PMC Alarms & System Relays (B-64513EN Ch. 12 / Sec. 2.2.4)
+# ---------------------------------------------------------------------------
+
+def parse_fanuc_servo_param_pages(pages_text, controllers, manual_id, sv417_page=None, app_d_page=None):
+    """Parse B-65270EN Section 4.2 Servo Alarms (subsections (1)-(4), Actions 1-4, Supplementaries 1-6)."""
+    row_re = re.compile(r'^((?:SV|DS)\d{4})\s+(.*)$')
+    act_re = re.compile(r'^(Action|Supplementary)\s+(\d+)\s*:\s*(.*)$', re.I)
+    entries = []
+    seen = set()
+    subsec = 1
+    rows = []
+    cur = None
+    notes = {}  # (subsec, num) -> [lines]
+    cur_note = None
+
+    def flush_cur():
+        nonlocal cur
+        if cur:
+            rows.append(cur)
+            cur = None
+
+    for page_no, text in pages_text:
+        if not text:
+            continue
+        for raw_line in text.splitlines():
+            s = raw_line.strip()
+            if not s or re.fullmatch(r'-?\s*\d{1,4}\s*-?', s):
+                continue
+            if s.startswith(('B-65270EN', '4.αiS/', '4. αiS/', 'Number Message Description', 'CAUTION')):
+                continue
+            if re.match(r'^4\.3\s+', s):
+                flush_cur()
+                break
+            sm = re.match(r'^\(([1-4])\)\s+(.+)$', s)
+            if sm and any(k in sm.group(2).lower() for k in ('alarm', 'pulsecoder', 'illegal', 'other')):
+                flush_cur()
+                cur_note = None
+                subsec = int(sm.group(1))
+                continue
+            am = act_re.match(s)
+            if am:
+                flush_cur()
+                cur_note = (subsec, am.group(2))
+                notes[cur_note] = [am.group(3).strip()] if am.group(3).strip() else []
+                continue
+            rm = row_re.match(s)
+            if rm:
+                flush_cur()
+                cur_note = None
+                code = rm.group(1).upper()
+                rest = rm.group(2).strip()
+                m_split = FANUC_TITLE_DESC_SPLIT.match(rest)
+                title = m_split.group(1).strip() if m_split else rest
+                body = [m_split.group(2).strip()] if m_split else []
+                cur = {'code': code, 'title': [title], 'body': body, 'page': page_no, 'subsec': subsec}
+                continue
+            if cur_note is not None:
+                if not s.startswith(('Parameter No.', 'Diagnosis No.', 'Checking position')):
+                    notes[cur_note].append(s)
+                continue
+            if cur is not None:
+                if not cur['body'] and (s.isupper() or re.fullmatch(r'[A-Z0-9 :/\-().,*+#&\']+', s)) and len(cur['title']) < 3:
+                    cur['title'].append(s)
+                else:
+                    cur['body'].append(s)
+    flush_cur()
+
+    for item in rows:
+        code = item['code']
+        cat = code[:2]
+        code_num = str(int(code[2:]))
+        title = clean_text(' '.join(item['title']), 140)
+        raw_body = clean_text(' '.join(item['body']), 650)
+        refs = re.findall(r'See\s+(?:Supplementary|Action)\s+(\d+)', raw_body, re.I)
+        cleaned_body = re.sub(r'→?\s*See\s+(?:Supplementary|Action)\s+\d+\.?', '', raw_body, flags=re.I).strip()
+        cause, rem = _split_fanuc_cause_remedy(cleaned_body)
+        note_parts = []
+        for n in refs:
+            # Skip Action 2 in subsec 1 ("refer to B-65285EN") so B-65515EN / B-65285EN hardware remedies take precedence
+            if item['subsec'] == 1 and n == '2':
+                continue
+            txt = clean_text(' '.join(notes.get((item['subsec'], n), [])), 460)
+            if txt:
+                note_parts.append(txt)
+        if note_parts:
+            rem = clean_text(' '.join([x for x in (rem, *note_parts) if x]), 620)
+        page = item['page']
+        if code == 'SV0417':
+            extra = (
+                'Check Diagnosis No. 203 bit 4 (PRM): 0 = system software (check DGN 280: MOT#0 Param 2020, '
+                'PLC#2 Param 2023, PLS#3 Param 2024, DIR#4 Param 2022, AXS#6 Param 1023); '
+                '1 = servo software (check DGN 352 parameter error detail display; see Subsection 2.1.9).'
+            )
+            rem = clean_text(f'{rem} {extra}' if rem else extra, 620)
+            if sv417_page:
+                page = sv417_page
+        elif code in ('SV0413', 'SV0415') and app_d_page:
+            rem = clean_text(
+                f'{rem} Check velocity feedback (rotary/linear detector) and detection-unit feedrate limits in Appendix D (p. {app_d_page}).',
+                620,
+            )
+        if not cause and not rem:
+            continue
+        for ctrl in controllers:
+            k = (ctrl, code)
+            if k not in seen:
+                seen.add(k)
+                entries.append((ctrl, code, code_num, cat, title, cause, rem, manual_id, page))
+    return entries
+
+
+def _spindle_led_to_codes(token):
+    """Map a 2-char FANUC αi spindle LED alarm code (e.g. '01', '27', 'b0', 'C9', 'd0', 'E1') to 30i/31i SP9xxx codes."""
+    t = token.strip().upper()
+    if t == '06':
+        return ['SP9005', 'SP9006']
+    if t == '07':
+        return ['SP9006', 'SP9007']
+    if re.fullmatch(r'\d{2}', t):
+        return [f'SP90{t}']
+    m = re.fullmatch(r'([BCDE])(\d)', t)
+    if m:
+        hi = {'B': 11, 'C': 12, 'D': 13, 'E': 14}[m.group(1)]
+        return [f'SP{9000 + hi * 10 + int(m.group(2)):04d}']
+    return []
+
+
+def parse_fanuc_ai_spindle_pages(pages_text, controllers, manual_id):
+    """Parse B-65285EN Section 3.4 Spindle Amplifier Troubleshooting (Alarm Code 01..E1) -> alarm_refs tuples."""
+    hdr_re = re.compile(r'^3\.4\.\d+\s+Alarm\s+Codes?\s+(.+)$', re.I)
+    entries = []
+    seen = set()
+    cur = None
+
+    def flush():
+        nonlocal cur
+        if not cur:
+            return
+        cause = clean_text(' '.join(cur['cause']), 420)
+        rem = clean_text(' '.join(cur['action']), 620)
+        if not rem and cause:
+            cause, rem = _split_fanuc_cause_remedy(cause)
+        if rem or cause:
+            for code in cur['codes']:
+                code_num = str(int(code[2:]))
+                for ctrl in controllers:
+                    k = (ctrl, code)
+                    if k not in seen:
+                        seen.add(k)
+                        entries.append((ctrl, code, code_num, 'SP', cur['title'], cause, rem, manual_id, cur['page']))
+        cur = None
+
+    for page_no, text in pages_text:
+        if not text:
+            continue
+        for raw_line in text.splitlines():
+            s = raw_line.strip()
+            if not s or re.fullmatch(r'-?\s*\d{1,4}\s*-?', s):
+                continue
+            if s.startswith(('B-65285EN', '3.TROUBLESHOOTING', '3. TROUBLESHOOTING', 'TROUBLESHOOTING', 'AND ACTION', 'ACTION')):
+                continue
+            if re.match(r'^3\.5\s+', s):
+                flush()
+                return entries
+            hm = hdr_re.match(s)
+            if hm:
+                flush()
+                raw_codes = hm.group(1)
+                tokens = re.findall(r'\b(?:\d{2}|[bBcCdDeE]\d)\b', raw_codes)
+                codes = []
+                for tok in tokens:
+                    for c in _spindle_led_to_codes(tok):
+                        if c not in codes:
+                            codes.append(c)
+                if codes:
+                    cur = {
+                        'codes': codes,
+                        'title': f'SPINDLE AMPLIFIER ALARM (LED {raw_codes.strip()})',
+                        'cause': [],
+                        'action': [],
+                        'in_action': False,
+                        'page': page_no,
+                    }
+                continue
+            if cur is None:
+                continue
+            if re.match(r'^\((?:1|a)\)\s', s) or re.match(r'^(?:Cause and troubleshooting|Action|Remedy)\b', s, re.I):
+                cur['in_action'] = True
+            if cur['in_action']:
+                cur['action'].append(s)
+            else:
+                cur['cause'].append(s)
+    flush()
+    return entries
+
+
+def parse_fanuc_spindle_state_pages(pages_frags, controllers, manual_id):
+    """Parse B-65280EN Appendix D.2 List of Spindle State Errors (yellow LED 01..39+) -> alarm_refs tuples."""
+    entries = []
+    seen = set()
+    cur = None
+
+    def flush():
+        nonlocal cur
+        if not cur:
+            return
+        code = f"ERR{cur['ind']}"
+        title = f"SPINDLE STATE ERROR {cur['ind']} (YELLOW LED {cur['ind']})"
+        cause = clean_text(' '.join(cur['desc']), 520)
+        rem = clean_text(' '.join(cur['action']), 520)
+        if cause or rem:
+            for ctrl in controllers:
+                k = (ctrl, code)
+                if k not in seen:
+                    seen.add(k)
+                    entries.append((ctrl, code, str(int(cur['ind'])), 'SP_STATE', title, cause, rem, manual_id, cur['page']))
+        cur = None
+
+    for page_no, frags in pages_frags:
+        if not frags:
+            continue
+        rows = _group_rows(frags, tol=3.5)
+        # In B-65280EN App. D.2, the 2-digit indication number is vertically centered in its row cell,
+        # so its y sits midway through its Description/Action lines. Group rows into blocks around each indication.
+        ind_y = []
+        body_rows = []
+        for y, items in rows:
+            line = ' '.join(t for _, t in items).strip()
+            if not line or 'B-65280EN' in line or 'APPENDIX' in line or 'D.2' in line or 'Indication Description' in line:
+                continue
+            if re.fullmatch(r'-\s*\d{1,4}\s*-', line):
+                continue
+            if line.startswith(('When a parameter is set incorrectly', 'error LED (yellow)', 'turned on, and an error', 'When the spindle motor malfunctions', 'amplifier indicator and take')):
+                continue
+            left_ind = None
+            desc_parts, act_parts = [], []
+            for x, t in items:
+                if x < 105 and re.fullmatch(r'\d{2}', t):
+                    left_ind = t
+                elif 105 <= x < 320:
+                    desc_parts.append(t)
+                elif x >= 320:
+                    act_parts.append(t)
+            if left_ind:
+                ind_y.append((y, left_ind))
+            if desc_parts or act_parts:
+                body_rows.append((y, ' '.join(desc_parts), ' '.join(act_parts)))
+        if not ind_y:
+            continue
+        # Assign each body row to the nearest indication code by vertical distance (since codes are cell-centered)
+        # Better: detect cell starts whenever desc starts a new sentence after a gap or assign to closest ind_y.
+        ind_y.sort(key=lambda it: -it[0])
+        buckets = [{'ind': ind, 'desc': [], 'action': [], 'page': page_no} for _, ind in ind_y]
+        for y, d, a in body_rows:
+            best = min(range(len(ind_y)), key=lambda i: abs(ind_y[i][0] - y))
+            if d:
+                buckets[best]['desc'].append(d)
+            if a:
+                buckets[best]['action'].append(a)
+        for b in buckets:
+            flush()
+            cur = b
+            flush()
+    flush()
+    return entries
+
+
+def parse_fanuc_pmc_alarm_pages(pages_frags, controller, manual_id):
+    """Parse B-64513EN Chapter 12 PMC Alarm Messages (3-column table: Alarm number | Action | Contents)."""
+    code_re = re.compile(r'^((?:ER|WN)\d{2})\b\s*(.*)$')
+    entries = []
+    seen = set()
+    cur = None
+
+    def flush():
+        nonlocal cur
+        if not cur:
+            return
+        code = cur['code']
+        if code not in seen:
+            seen.add(code)
+            title = clean_text(' '.join(cur['title']), 160)
+            remedy = clean_text(' '.join(cur['action']), 580)
+            cause = clean_text(' '.join(cur['contents']), 560)
+            num_m = re.search(r'(\d+)$', code)
+            code_num = str(int(num_m.group(1))) if num_m else code
+            if title or cause or remedy:
+                entries.append((controller, code, code_num, 'PMC', title, cause, remedy, manual_id, cur['page']))
+        cur = None
+
+    for page_no, frags in pages_frags:
+        if not frags:
+            continue
+        rows = _group_rows(frags, tol=3.5)
+        for y, items in rows:
+            line = ' '.join(t for _, t in items).strip()
+            if not line or 'B-64513EN' in line or 'PMC ALARM MESSAGES' in line:
+                continue
+            if re.fullmatch(r'-\s*\d{1,4}\s*-', line):
+                continue
+            if 'Alarm number' in line and 'Faulty location' in line:
+                continue
+            if re.match(r'^NOTE\b', line):
+                flush()
+                continue
+            left_parts, act_parts, cont_parts = [], [], []
+            for x, t in items:
+                if x < 195:
+                    left_parts.append(t)
+                elif x < 385:
+                    act_parts.append(t)
+                else:
+                    cont_parts.append(t)
+            left_s = ' '.join(left_parts).strip()
+            m = code_re.match(left_s) if left_s else None
+            if m:
+                flush()
+                code = m.group(1).upper()
+                rest_title = re.sub(r'^' + re.escape(code) + r'\s+', '', m.group(2).strip())
+                cur = {
+                    'code': code,
+                    'title': [rest_title] if rest_title else [],
+                    'action': act_parts,
+                    'contents': cont_parts,
+                    'page': page_no,
+                }
+                continue
+            if cur is not None:
+                if left_s and not re.fullmatch(r'\(Note\d+\)(?:\(Note\d+\))*', left_s):
+                    cur['title'].append(left_s)
+                if act_parts:
+                    cur['action'].extend(act_parts)
+                if cont_parts:
+                    cur['contents'].extend(cont_parts)
+    flush()
+    return entries
+
+
+FANUC_PMC_SYSTEM_RELAYS = [
+    # Official FANUC 31i-B PMC System Relays from B-64513EN/01 Section 2.2.4 (pp. 96-98)
+    ('R9000', 'SYS_OP', 'Operation output register for functional instructions (ADDB/SUBB/MULB/DIVB/COMPB)', 'PMC System', 96),
+    ('R9015.0', 'LAD_RUN', 'Ladder execution start signal (ON for first scan cycle at RUN)', 'PMC System', 98),
+    ('R9015.1', 'LAD_STP', 'Ladder stop signal (referenced from ladder program)', 'PMC System', 98),
+    ('R9091.0', 'OFF_SIG', 'System timer: Constantly OFF signal', 'PMC System', 97),
+    ('R9091.1', 'ON_SIG', 'System timer: Constantly ON signal', 'PMC System', 97),
+    ('R9091.5', 'CLK200', 'System timer: 200 msec cyclic pulse (104 ms ON / 96 ms OFF)', 'PMC System', 97),
+    ('R9091.6', 'CLK1S', 'System timer: 1 sec cyclic pulse (504 ms ON / 496 ms OFF)', 'PMC System', 97),
+    ('R9091', 'LAD_ST1', 'System timers & 1st/2nd/3rd ladder execution status signals', 'PMC System', 98),
+    ('R9093', 'LAD_ST4', '4th/5th ladder execution status signals', 'PMC System', 98),
+]
+
+
+# ---------------------------------------------------------------------------
 # FANUC G/F Signal List parser (Handbook Section 9.1.2)
 # ---------------------------------------------------------------------------
 
@@ -1185,10 +1571,18 @@ def _find_page_range(reader, start_marker, end_marker=None, step=15, search_star
     return start_idx, end_idx
 
 
-def _extract_manual(spec, pdf_path, manuals_root):
-    """Parse one PDF manual according to its catalog spec. Returns (manual_row, alarms, signals)."""
+def _open_pdf_reader(pdf_path):
+    """Open a PDF via pypdf, decrypting standard empty-user-password PDFs when needed."""
     pypdf = load_pypdf()
     reader = pypdf.PdfReader(str(pdf_path))
+    if reader.is_encrypted:
+        reader.decrypt('')
+    return reader
+
+
+def _extract_manual(spec, pdf_path, manuals_root):
+    """Parse one PDF manual according to its catalog spec. Returns (manual_row, alarms, signals)."""
+    reader = _open_pdf_reader(pdf_path)
     total_pages = len(reader.pages)
     rel = pdf_path.relative_to(manuals_root).as_posix() if manuals_root in pdf_path.parents else pdf_path.name
     built_at = datetime.now().isoformat(timespec='seconds')
@@ -1250,6 +1644,83 @@ def _extract_manual(spec, pdf_path, manuals_root):
             pages = [(i + 1, reader.pages[i].extract_text() or '') for i in range(s, e)]
             ctrls = spec.get('controllers') or (spec['controller'],)
             alarms = parse_fanuc_amp_troubleshooting_pages(pages, ctrls, spec['id'])
+
+    elif kind == 'fanuc_servo_param':
+        # B-65270EN Section 4.2 Servo Alarms + Subsection 2.1.9 (SV0417) + Appendix D (SV0413/SV0415 velocity limits)
+        s42, e42 = _find_page_range(
+            reader,
+            lambda t: 'SV0011' in t and 'SV0012' in t and '.....' not in t,
+            lambda t: ('4.3' in t and 'ADJUSTING PARAMETERS' in t.upper()) or '4.3.1' in t,
+            step=1,
+            search_start=135,
+        )
+        s219, _ = _find_page_range(
+            reader,
+            lambda t: '2.1.9' in t and 'Illegal Servo Parameter' in t and '.....' not in t,
+            None,
+            step=1,
+            search_start=50,
+        )
+        sapp_d, _ = _find_page_range(
+            reader,
+            lambda t: 'VELOCITY LIMIT VALUES IN' in t.upper() and 'APPENDIX' in t.upper() and '.....' not in t,
+            None,
+            step=1,
+            search_start=515,
+        )
+        if e42 > s42:
+            pages = [(i + 1, reader.pages[i].extract_text() or '') for i in range(s42, e42)]
+            ctrls = spec.get('controllers') or (spec['controller'],)
+            alarms = parse_fanuc_servo_param_pages(
+                pages, ctrls, spec['id'],
+                sv417_page=(s219 + 1) if s219 else None,
+                app_d_page=(sapp_d + 1) if sapp_d else None,
+            )
+
+    elif kind == 'fanuc_ai_amp':
+        # B-65285EN Part II Section 3.4 Spindle Amplifier Troubleshooting (Alarm Code 01..E1)
+        s, e = _find_page_range(
+            reader,
+            lambda t: ('3.4 SPINDLE AMPLIFIER' in t.upper() or ('3.4.1' in t and 'Alarm Code 01' in t)) and '.....' not in t,
+            lambda t: '3.5' in t and 'SPINDLE AMPLIFIER' in t.upper() and '.....' not in t,
+            step=1,
+            search_start=95,
+        )
+        if e > s:
+            pages = [(i + 1, reader.pages[i].extract_text() or '') for i in range(s, e)]
+            ctrls = spec.get('controllers') or (spec['controller'],)
+            alarms = parse_fanuc_ai_spindle_pages(pages, ctrls, spec['id'])
+
+    elif kind == 'fanuc_spindle_param':
+        # B-65280EN Appendix D.2 List of Spindle State Errors (yellow LED codes 01..39+)
+        s, e = _find_page_range(
+            reader,
+            lambda t: 'D.2' in t and 'SPINDLE STATE ERRORS' in t.upper() and '.....' not in t,
+            lambda t: 'E.TABLE OF I/O SIGNALS' in t.upper() or 'E TABLE OF I/O SIGNALS' in t.upper(),
+            step=1,
+            search_start=int(total_pages * 0.92),
+        )
+        if e > s:
+            pages = [(i + 1, page_fragments(reader.pages[i])) for i in range(s, e)]
+            ctrls = spec.get('controllers') or (spec['controller'],)
+            alarms = parse_fanuc_spindle_state_pages(pages, ctrls, spec['id'])
+
+    elif kind == 'fanuc_pmc':
+        # B-64513EN Chapter 12 PMC Alarm Messages and Actions to Take + Section 2.2.4 System Relays
+        s, e = _find_page_range(
+            reader,
+            lambda t: '12.1' in t and 'ALARM MESSAGE LIST' in t.upper() and '.....' not in t,
+            lambda t: 'APPENDIX' in t.upper() and '.....' not in t,
+            step=2,
+            search_start=int(total_pages * 0.94),
+        )
+        if e > s:
+            pages = [(i + 1, page_fragments(reader.pages[i])) for i in range(s, e)]
+            alarms = parse_fanuc_pmc_alarm_pages(pages, spec['controller'], spec['id'])
+        # Also register the official Section 2.2.4 PMC System Relays (R9000..R9093)
+        for addr, sym, name, direction, pg in FANUC_PMC_SYSTEM_RELAYS:
+            if pg <= total_pages:
+                signals.append((spec['controller'], addr, sym, name, direction, spec['id'], pg))
 
     elif kind == 'fanuc_handbook':
         # Chapter 8 Alarm List (supplements Maintenance Manual) + Chapter 9.1.2 Signal List (G/F)
@@ -1326,13 +1797,23 @@ def build(manuals_root=manuals_db.MANUALS_ROOT, output_db=manuals_db.DB_PATH, ca
     t_all = time.time()
     for spec in catalog:
         pdf = root / spec['rel']
-        if not pdf.is_file() and spec.get('alt'):
-            pdf = root / spec['alt']
+        alt = (root / spec['alt']) if spec.get('alt') else None
+        if not pdf.is_file() and alt and alt.is_file():
+            pdf, alt = alt, None
         if not pdf.is_file():
             missing.append(spec['rel'])
             continue
         t0 = time.time()
-        m_row, a_rows, s_rows = _extract_manual(spec, pdf, root)
+        try:
+            m_row, a_rows, s_rows = _extract_manual(spec, pdf, root)
+        except Exception as exc:
+            if alt and alt.is_file():
+                m_row, a_rows, s_rows = _extract_manual(spec, alt, root)
+                pdf = alt
+            else:
+                print(f"  SKIP {spec['id']:10} ({pdf.name}): {exc}", flush=True)
+                missing.append(spec['rel'])
+                continue
         manuals.append(m_row)
         alarms.extend(a_rows)
         signals.extend(s_rows)

@@ -204,6 +204,70 @@ Remedy: Perform safety test stop.
         self.assertIn('DB10.DBX56.2', by_addr)
         self.assertEqual(by_addr['DB10.DBX56.2'][3], 'Acknowledge emergency stop')
 
+    def test_fanuc_servo_param_spindle_and_pmc_parsers(self):
+        servo_txt = """4.αiS/αiF/βiS/βiF/LiS/DiS SERIES PARAMETER ADJUSTMENT B-65270EN/08
+(1) Hardware and overload alarms
+SV0436 SOFTTHERMAL(OVC) The digital servo software detected a software thermal (OVC). → See Supplementary 3.
+Action 3: OVC alarms
+When an OVC alarm occurs, check parameters 2062 to 2065 and Diagnosis No. 750.
+(3) Illegal servo parameter setting alarm
+SV0417 ILL DGTL SERVO PARAMETER A digital servo parameter setting is incorrect.
+(4) Other alarms
+SV0410 EXCESS ERROR (STOP) The amount of positional deviation during stopping exceeded parameter No. 1829.
+Check whether the motor is not locked and whether the detector is connected properly.
+SV0415 MOTION VALUE OVERFLOW The specified feedrate exceeded the limit. (See Appendix D).
+Decrease the feedrate.
+"""
+        s_rows = mi.parse_fanuc_servo_param_pages([(156, servo_txt)], ('fanuc_31ia', 'fanuc_31ib'), 'B-65270EN', sv417_page=59, app_d_page=529)
+        by_s = {(r[0], r[1]): r for r in s_rows}
+        self.assertIn(('fanuc_31ia', 'SV0410'), by_s)
+        self.assertIn('motor is not locked', by_s[('fanuc_31ia', 'SV0410')][6])
+        self.assertIn('Appendix D (p. 529)', by_s[('fanuc_31ib', 'SV0415')][6])
+        self.assertEqual(by_s[('fanuc_31ia', 'SV0417')][8], 59)
+        self.assertIn('DGN 352', by_s[('fanuc_31ia', 'SV0417')][6])
+        self.assertIn('2062', by_s[('fanuc_31ib', 'SV0436')][6])
+
+        ai_txt = """3.4 SPINDLE AMPLIFIER
+3.4.1 Alarm Code 01
+The inside temperature of the motor is higher than the specified temperature.
+(1) If this alarm is issued during cutting
+(a) Check the cooling state of the motor.
+3.4.73 Alarm Code C9
+Excessive positional deviation during spindle synchronous control.
+(1) Check the spindle load and synchronization parameter settings.
+"""
+        ai_rows = mi.parse_fanuc_ai_spindle_pages([(105, ai_txt)], ('fanuc_31ia',), 'B-65285EN')
+        by_ai = {r[1]: r for r in ai_rows}
+        self.assertIn('SP9001', by_ai)
+        self.assertIn('cooling state', by_ai['SP9001'][6])
+        self.assertIn('SP9129', by_ai)
+        self.assertIn('spindle load', by_ai['SP9129'][6])
+
+        state_frags = [
+            (580.0, 115.0, 'Neither *ESP nor MRDY is input while SFR is ON.'),
+            (575.0, 80.0, '01'),
+            (580.0, 335.0, 'Check the *ESP and MRDY sequence (Param 4001#0).'),
+        ]
+        st_rows = mi.parse_fanuc_spindle_state_pages([(729, state_frags)], ('fanuc_31ib',), 'B-65280EN')
+        self.assertEqual(len(st_rows), 1)
+        self.assertEqual(st_rows[0][1], 'ERR01')
+        self.assertIn('4001#0', st_rows[0][6])
+
+        pmc_frags = [
+            (707.4, 74.0, 'ER34 I/O Link ERROR'),
+            (707.4, 202.0, '<1> Check the cable connections to devices of group xx.'),
+            (707.4, 398.0, 'An I/O device communication error occurred on the slave side.'),
+        ]
+        pmc_rows = mi.parse_fanuc_pmc_alarm_pages([(1309, pmc_frags)], 'fanuc_31ib', 'B-64513EN')
+        self.assertEqual(len(pmc_rows), 1)
+        self.assertEqual(pmc_rows[0][1], 'ER34')
+        self.assertIn('cable connections', pmc_rows[0][6])
+        self.assertIn('slave side', pmc_rows[0][5])
+
+        # PMC System Relays R9000..R9499 allowed, regular R relays ignored
+        self.assertEqual(manuals_db.canonical_signal('fanuc_31ib', 'R9091.5'), ['R9091.5', 'R9091'])
+        self.assertEqual(manuals_db.canonical_signal('fanuc_31ib', 'R100.0'), [])
+
 
 class LookupAndIntegrationTests(unittest.TestCase):
     def setUp(self):
