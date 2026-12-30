@@ -106,8 +106,9 @@ def export(out, db=machine_db.DB_PATH, comments=user_comments.PATH, notes=alarm_
     (out / f'index{end}').write_text('BARROS.index(' + json.dumps({'sector': sector, 'alarms': [[i, *a] for i, r in enumerate(rows) for a in r[7]], 'hidden': hidden}, ensure_ascii=False, separators=(',', ':')) + ');', encoding='utf-8')
     return rows, index, max(m['built_at'] for m in machines)[:10]
 
-def export_manuals(out, path=manuals_db.DB_PATH, controllers=None):
+def export_manuals(out, path=None, controllers=None):
     """One offline JS manual alarm index per controller family (loaded on demand in Android)."""
+    if path is None: path = manuals_db.DB_PATH
     out = Path(out); out.mkdir(parents=True, exist_ok=True); written = []
     if not manuals_db.available(path): return written
     by_ctrl = defaultdict(dict)
@@ -123,12 +124,12 @@ def export_manuals(out, path=manuals_db.DB_PATH, controllers=None):
         written.append((ctrl, len(rows), p.stat().st_size))
     return written
 
-def export_all(out):
+def export_all(out, manuals_path=None):
     """Every sector that has a database, and the list of machines the app starts with."""
     rows, index, built, there = [], [], '', sectors.available()
     for s in there: r, i, b = export(out, s.db, sector=s.name); rows += r; index += i; built = max(built, b)
     used_ctrls = {m['controller'] for m in index if m.get('controller')}
-    if used_ctrls: export_manuals(out, controllers=used_ctrls)
+    if used_ctrls: export_manuals(out, path=manuals_path, controllers=used_ctrls)
     (Path(out) / 'machines.js').write_text('BARROS.machines(' + json.dumps({'built': built, 'sectors': [{'id': s.name, 'title': s.title} for s in there], 'list': index}, ensure_ascii=False) + ');', encoding='utf-8')
     return rows
 
@@ -149,15 +150,16 @@ def _web_manual_files(db_path=manuals_db.DB_PATH):
     return out
 
 
-def export_web_zip(zip_path, root=None, include_pdfs=False, manuals_path=manuals_db.DB_PATH):
+def export_web_zip(zip_path, root=None, include_pdfs=False, manuals_path=None):
     """Export offline browser/iPhone PWA data package (.zip) for client-side loading into IndexedDB."""
+    if manuals_path is None: manuals_path = manuals_db.DB_PATH
     zip_path = Path(zip_path).resolve()
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     root = Path(root).resolve() if root else Path(__file__).resolve().parents[2]
     tmp_zip = zip_path.with_suffix(zip_path.suffix + '.tmp')
     with tempfile.TemporaryDirectory() as tmp:
         data_dir = Path(tmp) / 'data'
-        rows = export_all(data_dir)
+        rows = export_all(data_dir, manuals_path=manuals_path)
         drawings = _web_drawing_files(root) if include_pdfs else {}
         m_pdfs = _web_manual_files(manuals_path) if include_pdfs else {}
         meta = {
