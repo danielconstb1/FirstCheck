@@ -323,30 +323,25 @@ var BARROS = (function () {
       installChecks(m+'|'+i);
     }
   }
-  // Review marks only live in this WebView. They never represent signal states.
+  // Session-only check marks toggled solely by the small .mark checkbox button.
   var reviewed = Object.create(null);
   function installChecks(key) {
     var cards = Array.prototype.slice.call(view.querySelectorAll('.check')).filter(function(c){return !c.closest('details');});
     if(!cards.length)return;
     var state=reviewed[key]||(reviewed[key]=new Set());
-    cards[0].insertAdjacentHTML('beforebegin','<div class="review"><span id="progress" role="status"></span><button id="resetMarks">Reset</button></div><progress id="meter" max="'+cards.length+'"></progress>');
     function update(){
-      el('progress').textContent=state.size+' / '+cards.length+' reviewed · Session only';
-      el('meter').value=state.size;
       cards.forEach(function(c,i){
         var active=state.has(i),btn=c.querySelector('.mark');
-        btn.setAttribute('aria-pressed',String(active));btn.innerHTML=active?'✓':'';
+        btn.setAttribute('aria-pressed',String(active));btn.textContent=active?'✓':'';
         c.classList.toggle('reviewed',active);
       });
     }
     cards.forEach(function(c,i){
-      c.classList.add('trackable');var b=document.createElement('button');b.className='mark';b.setAttribute('aria-label','Reviewed '+c.querySelector('b').textContent);
+      c.classList.add('trackable');var b=document.createElement('button');b.type='button';b.className='mark';b.setAttribute('aria-label','Reviewed '+c.querySelector('b').textContent);
+      b.onclick=function(e){e.stopPropagation();if(state.has(i))state.delete(i);else state.add(i);update();};
       c.insertBefore(b,c.firstChild);
-      c.onclick=function(e){if(e.target.closest('a,button:not(.mark)'))return;
-        if(state.has(i))state.delete(i);else state.add(i);update();};
     });
-    el('resetMarks').onclick=function(){state.clear();update();};update();
-    cards[cards.length-1].insertAdjacentHTML('afterend','<p class="quiet">Review marks do not confirm live PLC values or fault resolution.</p>');
+    update();
   }
   function alarmText(a, base) {
     var text = told(a.t), says = told2(text), s = summary(text), n = a.n || a.a, on = says && says[speech()] ? speech() : says ? Object.keys(says)[0] : '';

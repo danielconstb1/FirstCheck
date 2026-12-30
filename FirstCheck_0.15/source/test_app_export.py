@@ -100,4 +100,28 @@ class AppExportTests(unittest.TestCase):
             self.assertLess(block.index('DATA_DOWNLOAD_BTN'), block.index('id="loadZipBtn"'), f'{label} download button should be above loadZipBtn')
         self.assertIn('.link-btn', style_css)
 
+    def test_docs_pdfjs_and_clean_review_ui(self):
+        root = Path(__file__).resolve().parents[2]
+        docs = root / 'docs'
+        if not docs.is_dir():
+            self.skipTest('docs/ directory not present')
+        self.assertTrue((docs / 'vendor/pdfjs/pdf.min.js').is_file())
+        self.assertTrue((docs / 'vendor/pdfjs/pdf.worker.min.js').is_file())
+        sw_js = (docs / 'sw.js').read_text(encoding='utf-8')
+        self.assertIn('./vendor/pdfjs/pdf.min.js', sw_js)
+        self.assertIn('./vendor/pdfjs/pdf.worker.min.js', sw_js)
+        web_store = (docs / 'web_store.js').read_text(encoding='utf-8')
+        for token in ('pdfjsLib', '<canvas id="pdfCanvas">', 'id="pdfPrev"', 'id="pdfNext"', 'id="pdfPage"', 'id="pdfZoomOut"', 'id="pdfZoomIn"', 'Open raw PDF'):
+            self.assertIn(token, web_store)
+        self.assertNotIn('<iframe class="pdf-frame"', web_store)
+        for app_path in (docs / 'app.js', Path(__file__).resolve().parent / 'android/www/app.js'):
+            js = app_path.read_text(encoding='utf-8')
+            self.assertNotIn('reviewed · Session only', js)
+            self.assertNotIn('id="meter"', js)
+            self.assertNotIn('id="resetMarks"', js)
+            self.assertNotIn('Review marks do not confirm live PLC values', js)
+            block = js.split('function installChecks', 1)[1].split('function alarmText', 1)[0]
+            self.assertIn('b.onclick=', block)
+            self.assertNotIn('c.onclick=', block)
+
 if __name__ == '__main__': unittest.main()
