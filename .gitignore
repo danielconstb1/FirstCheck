@@ -2,6 +2,7 @@
 /*
 !/.gitignore
 !/.gitattributes
+!/.github/
 !/CLAUDE.md
 !/FirstCheck.cmd
 !/Preview/
@@ -11,6 +12,11 @@
 # Nunca no Git: chaves, bancos, notas dos tecnicos e gerados
 data/
 *.sqlite3
+*.db
+my_*.json
+Manuals/
+_android_key/
+_android_tools/
 *.p12
 *.pem
 *.key

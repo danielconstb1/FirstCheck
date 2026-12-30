@@ -1,0 +1,25 @@
+name: Unit Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run FirstCheck v0.15 unit tests
+        working-directory: FirstCheck_0.15/source
+        run: python -X utf8 -m unittest discover -v
+
+      - name: Run FirstCheck v0.14 unit tests
+        working-directory: Barros_Industrial_Diagnostics_v0_14_claude_code_1/Barros_Industrial_Diagnostics_v0_14_claude_code
+        run: python -X utf8 -m unittest discover -v

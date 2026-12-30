@@ -45,7 +45,7 @@ def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefi
         if p.exists(): shutil.rmtree(p)
     app = tmp / 'app'; (app / 'data').mkdir(parents=True); (tmp / MARK).write_text(README, encoding='utf-8')
     for f in code.iterdir():
-        if f.is_file() and (f.suffix == '.py' and not f.name.startswith('test_') and f.name not in ('make_portable.py', 'make_exe.py', 'app_export.py', 'build_android.py', 'coverage.py', 'release.py', 'prepare_copy.py', 'manuals_import.py') or f.suffix in ('.txt', '.csv') or f.name == 'README.md'): shutil.copy2(f, app / f.name)
+        if f.is_file() and (f.suffix == '.py' and not f.name.startswith('test_') and f.name not in ('make_portable.py', 'make_exe.py', 'app_export.py', 'build_android.py', 'coverage.py', 'release.py', 'prepare_copy.py', 'manuals_import.py', 'sync_databases.py') or f.suffix in ('.txt', '.csv') or f.name == 'README.md'): shutil.copy2(f, app / f.name)
     shutil.copytree(code / 'vendor', app / 'vendor', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     if (code / 'pictures').is_dir(): shutil.copytree(code / 'pictures', app / 'pictures')
     ready = [Path(db)] + [p for s in sectors.SECTORS for p in [Path(db).with_name(s.db.name)] if p != Path(db) and p.exists()]
