@@ -73,5 +73,20 @@ public class MainActivity extends Activity {
         public void openDrawing(String machine, int page) {
             if (hasDrawing(machine)) startActivity(new Intent(MainActivity.this, DrawingActivity.class).putExtra("machine", machine).putExtra("page", page));
         }
+
+        @JavascriptInterface
+        public boolean hasManual(String id) {
+            if (id == null || !id.matches("[A-Za-z0-9_.-]+")) return false;
+            try {
+                String[] list = getAssets().list("manuals");
+                if (list != null) for (String n : list) if (n.equals(id + ".pdf")) return true;
+            } catch (IOException e) { /* same as not there */ }
+            return false;
+        }
+
+        @JavascriptInterface
+        public void openManual(String id, int page) {
+            if (hasManual(id)) startActivity(new Intent(MainActivity.this, DrawingActivity.class).putExtra("folder", "manuals").putExtra("machine", id).putExtra("page", page));
+        }
     }
 }

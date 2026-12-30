@@ -9,7 +9,7 @@ from summary_view import concise, alarm_name, alarm_text, row_matches, symbol_pa
 from ladder_view import candidates, draw_ladder
 from system_bits import SYSTEM_BITS, system_label, StatusIndex, STATUS_OPTIONS, VISIBLE_STATUSES, HIDDEN, NOT_LINKED, status_matches, NOT_REFERENCED_NOTE
 from schematic_import import import_schematic, map_to_ladder, describe as describe_field
-import symbolic_import, machine_db, sectors, user_comments, alarm_notes, sensor_pictures, theme, product
+import symbolic_import, machine_db, manuals_db, sectors, user_comments, alarm_notes, sensor_pictures, theme, product
 import text_repair
 from signal_comments import Comments
 from pdf_export import alarm_pdf
@@ -638,7 +638,7 @@ def run_window(sector,resume=None):
     root.minsize(900,560)
     try:root.state('zoomed')
     except tk.TclError:pass
-    data=None; selected=[]; classifier=None; current_page=[None]; usage_cache=[None,None]
+    data=None; selected=[]; classifier=None; current_page=[None]; current_manual=[None]; usage_cache=[None,None]
     db=Path.home()/ 'BarrosIndustrialDiagnostics' / 'diagnostics.sqlite3'
     db.parent.mkdir(exist_ok=True)
     theme.apply(root)
@@ -662,7 +662,7 @@ def run_window(sector,resume=None):
     search_entry=ttk.Entry(left,textvariable=search,font=(theme.NUM,16)); search_entry.pack(fill='x',pady=(3,8))
     filters=ttk.Frame(left); filters.pack(fill='x'); filters.columnconfigure((0,1),weight=1,uniform='f')
     ttk.Label(filters,text='List',style='Muted.TLabel').grid(row=0,column=0,sticky='w'); ttk.Label(filters,text='Activation status',style='Muted.TLabel').grid(row=0,column=1,sticky='w',padx=(8,0))
-    modes=ttk.Combobox(filters,textvariable=mode,state='readonly',values=('Alarm messages','Alarm-like signals','All signals','HMI mapped alarms'))
+    modes=ttk.Combobox(filters,textvariable=mode,state='readonly',values=('Alarm messages','NC / System alarms (manual)','Alarm-like signals','All signals','HMI mapped alarms'))
     modes.grid(row=1,column=0,sticky='ew',pady=(3,8))
     status_filter=tk.StringVar(value='In use')
     status_combo=ttk.Combobox(filters,textvariable=status_filter,state='readonly',values=VISIBLE_STATUSES)
@@ -801,7 +801,13 @@ def run_window(sector,resume=None):
             if nav:
                 field=data.get('schematic',{}).get(a)
                 if field:current_page[0]=field.get('pdf_page')
+                ctrl=manuals_db.controller_for(data.get('machine',''),machine_kind(),data)
+                sig_ref=manuals_db.lookup_signal(ctrl,a,path=manuals_db.db_path_for(data)) if ctrl else None
+                if sig_ref:current_manual[0]=(sig_ref['manual_id'],sig_ref['page'])
                 ladder_note.set(f'Where the program makes {signal_name(a)}. Click a signal to go further back.' if items else f'{signal_name(a)}: end of this path in the ladder.')
+            elif row.get('manual_alarm'):
+                m_entry=row['manual_alarm']
+                ladder_note.set(f"Manufacturer manual alarm ({m_entry.get('category','NC')}): no PLC ladder network. Click 'Open manual' to view PDF page {m_entry['page']}.")
             elif row.get('nc'):ladder_note.set('Raised by an NC program. These are the PLC signals that it uses, not the alarm itself. Click a signal to open its network.' if items else 'Raised by an NC program: no PLC signal found for it. See Technician summary.')
             else:ladder_note.set('Ladder of the exported program, no live values. Click a signal to open its network. Double-click to write a comment (✎).' if items else NO_LADDER.get(st,'No graphic for this activation; see Technician summary and Full trace.'))
             draw_ladder(ladder,items,data['symbols']);theme.paint_ladder(ladder);scale_ladder()
@@ -926,6 +932,18 @@ def run_window(sector,resume=None):
         if data is None:return
         q=search.get().casefold()
         io=mode.get()==IO_MODE
+        ctrl=manuals_db.controller_for(data.get('machine',''),machine_kind(),data)
+        mdb=manuals_db.db_path_for(data)
+        if mode.get()=='NC / System alarms (manual)':
+            if not ctrl:
+                count_label.set('No NC/controller manual applies to this PLC-only machine.')
+                hidden_note.set(''); hidden_label.pack_forget(); return
+            hits=manuals_db.search_alarms(ctrl,search.get(),path=mdb,limit=500)
+            for e in hits:
+                selected.append({'address':'','number':e['code'],'message':e['title'],'file':e['filename'],'line':e['page'],'manual_alarm':e})
+                tree.insert('','end',iid=str(len(selected)-1),values=(e['code'],f"{e['manual_id']} p.{e['page']}",e['category'] or 'Manual',e['title']),tags=('odd',) if len(selected)%2==0 else ())
+            count_label.set(f"{len(selected)} manual alarms ({manuals_db.controller_label(ctrl)})" if selected else 'No matching manual alarm. Build manuals database with Build_Manuals.cmd if needed.')
+            hidden_note.set(''); hidden_label.pack_forget(); return
         rows=io_rows(data) if io else data['alarms'] if mode.get()=='Alarm messages' else data.get('hmi_alarms',[]) if mode.get()=='HMI mapped alarms' else signal_rows(data,mode.get()=='Alarm-like signals')
         total=0;hidden=[]
         for a in rows:
@@ -955,6 +973,17 @@ def run_window(sector,resume=None):
                 if a['address'] in SYSTEM_BITS and not a.get('picture_row'):label=system_label(a['address'],label)
                 if alarm_notes.key(a) in data.get('alarm_notes',{}):label='✎ '+label
                 tree.insert('', 'end',iid=str(len(selected)-1),values=(code,a['address'],state,label),tags=('odd',) if len(selected)%2==0 else ())
+        # Also surface matching NC/System alarms from manufacturer manuals even if not in the PLC/PMC backup.
+        if mode.get()=='Alarm messages' and ctrl and len(q.strip())>=2:
+            m_hits=manuals_db.lookup_alarm(ctrl,q.strip(),path=mdb,limit=12)
+            if not m_hits and total==0:
+                m_hits=manuals_db.search_alarms(ctrl,q.strip(),path=mdb,limit=25)
+            shown_nums={str(x.get('number','')).upper() for x in selected}
+            for e in m_hits:
+                if e['code'].upper() in shown_nums:continue
+                total+=1
+                selected.append({'address':'','number':e['code'],'message':e['title'],'file':e['filename'],'line':e['page'],'manual_alarm':e})
+                tree.insert('','end',iid=str(len(selected)-1),values=(e['code'],f"{e['manual_id']} p.{e['page']}",'Manual (NC)',e['title']),tags=('odd',) if len(selected)%2==0 else ())
         count_label.set(f'{len(selected)} shown / {total} matching')
         hidden_note.set('\n'.join(hidden[:4]))
         if hidden:hidden_label.pack(anchor='w',pady=(0,6),before=tree_box)
@@ -1115,9 +1144,20 @@ def run_window(sector,resume=None):
             current_page[0]=a['io'].get('pdf_page')
             show(io_summary(data,a,usage_cache[0]),preserve_tab=True)
             return
+        if a.get('manual_alarm'):
+            m_entry=a['manual_alarm']
+            summary=manuals_db.format_manual_alarm_summary(m_entry,data.get('machine',''))
+            current_page[0]=None; current_manual[0]=(m_entry['manual_id'],m_entry['page'])
+            show(summary, preserve_tab=True)
+            current_row[0]=a;show_title(a)
+            alarm_sub.set('   |   '.join(x for x in (data.get('machine',''),data.get('operation',''),manuals_db.controller_label(m_entry.get('controller','')),f"{m_entry['manual_id']} p.{m_entry['page']}") if x))
+            show_ladder();show_position(None)
+            write_text(detail,f"{m_entry['code']}  {m_entry['title']}\nCategory: {m_entry.get('category','')}\nManual: {m_entry['manual_title']}\nFile: {m_entry['filename']} (page {m_entry['page']})\n\nCause:\n{m_entry.get('cause') or '-'}\n\nRemedy:\n{m_entry.get('remedy') or '-'}")
+            return
         summary=concise(data,a,matching_transfers,transfers)
         import re as _re
         pages=_re.findall(r'PDF page (\d+)',summary); current_page[0]=int(pages[0]) if pages else None
+        mpages=_re.findall(r'Manual \[([^\]]+)\] page (\d+)',summary); current_manual[0]=(mpages[0][0],int(mpages[0][1])) if mpages else None
         st=classifier.status(a)
         unused_note=classifier.usage.explanation(a['address']) if st=='Unused' else NOT_REFERENCED_NOTE if st=='Not referenced' else ''
         if unused_note:summary=unused_note+'\n\n'+summary
@@ -1194,6 +1234,18 @@ def run_window(sector,resume=None):
             messagebox.showerror('Drawing','PDF not found at '+str(src)+'. Import the schematic again.');return
         page=current_page[0]
         open_page(src,page)
+    def open_manual(manual_id=None,page=None):
+        from open_page import open_page
+        ref=(manual_id,page) if manual_id else current_manual[0]
+        if not ref:
+            messagebox.showinfo('Manual','Select an alarm or interface signal with a manufacturer manual reference first.');return
+        mid,pg=ref
+        m=manuals_db.manual_by_id(mid,manuals_db.db_path_for(data))
+        pdf=manuals_db.resolve_pdf(m,manuals_db.db_path_for(data))
+        if not pdf:
+            where=m['rel_path'] if m else mid
+            messagebox.showerror('Manual',f'Manual PDF not found ({where}). Keep the Manuals folder available or copy it alongside FirstCheck.');return
+        open_page(pdf,pg)
     def warnings():
         if data:show('\n'.join(data['warnings']) or 'No unsupported records detected. This does NOT prove full program coverage.')
     def export():
@@ -1219,6 +1271,7 @@ def run_window(sector,resume=None):
     machine_box=ttk.Combobox(tools,textvariable=machine,state='readonly',width=26,height=25,font=('Segoe UI',12),values=[machine_db.label(m) for m in machines])
     machine_box.pack(side='left',padx=3); machine_box.bind('<<ComboboxSelected>>',choose)
     ttk.Button(tools,text='Open drawing',command=open_drawing,style='Header.TButton').pack(side='left',padx=(16,8))
+    ttk.Button(tools,text='Open manual',command=open_manual,style='Header.TButton').pack(side='left',padx=(0,8))
     ttk.Button(tools,text='Save PDF',command=save_pdf,style='Header.TButton').pack(side='left')
     def manual(fn):   # projects opened by hand: the machine box must not keep showing another machine
         def run():
@@ -1237,7 +1290,7 @@ def run_window(sector,resume=None):
         menu.add_command(label=label,command=fn)
     ttk.Label(root,textvariable=status,style='Status.TLabel',padding=(16,6)).pack(fill='x',side='bottom',before=main)
     def open_page(n):current_page[0]=n;open_drawing()
-    theme.prepare_summary(output,open_page)
+    theme.prepare_summary(output,open_page,open_manual)
     root.bind('<Control-f>',lambda _:(main.select(alarm_page),search_entry.focus_set(),search_entry.select_range(0,'end')))
     root.bind('<Control-F>',lambda _:(main.select(all_page),all_entry.focus_set(),all_entry.select_range(0,'end')))
     parts_view.add_tab(root,main,machines,lambda:data['machine'] if data and data.get('prebuilt') else '',sector.parts,'Build_Parts.cmd' if sector is sectors.SECTORS[0] else build)

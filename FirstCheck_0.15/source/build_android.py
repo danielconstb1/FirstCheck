@@ -8,7 +8,7 @@ Tools: <root>\\_android_tools (JDK 17, Android platform 34, build-tools 34). Sig
 """
 import os, re, secrets, shutil, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
-import app_export, machine_db, make_portable, product, sectors
+import app_export, machine_db, make_portable, manuals_db, product, sectors
 
 CODE = Path(__file__).resolve().parent; SRC = CODE / 'android'; FOLDER, APKS = 'FirstCheck_Android', ('FirstCheck.apk', 'FirstCheck_with_drawings.apk')
 
@@ -32,6 +32,14 @@ def drawing_files(root, dbs=None):
         with machine_db._open(db) as con: rows += con.execute("SELECT DISTINCT machine, path FROM sources WHERE kind='drawing'").fetchall()
     return {m: f for m, p in rows if (f := make_portable.from_root(root, p)).exists()}
 
+def manual_files(db_path=manuals_db.DB_PATH):
+    """Manual PDFs referenced by barros_manuals.sqlite3 that exist locally."""
+    out = {}
+    for m in manuals_db.list_manuals(path=db_path):
+        pdf = manuals_db.resolve_pdf(m, db_path)
+        if pdf and pdf.is_file(): out[m['id']] = pdf
+    return out
+
 def build(root):
     root = Path(root).resolve(); tools = make_portable.from_root(root, '_android_tools'); keys = make_portable.from_root(root, '_android_key'); out = root / FOLDER / product.VERSION; run = lambda *a: subprocess.run([str(x) for x in a], check=True)
     if not tools.is_dir(): raise SystemExit(f'{tools} not found.')
@@ -46,13 +54,14 @@ def build(root):
         run(javac, '-nowarn', '-encoding', 'UTF-8', '-source', '11', '-target', '11', '-Xlint:-options', '-classpath', platform, '-d', t / 'classes', *SRC.rglob('*.java'))
         (t / 'dex').mkdir(); run(java, '-cp', d8, 'com.android.tools.r8.D8', '--release', '--min-api', '24', '--lib', platform, '--output', t / 'dex', *(t / 'classes').rglob('*.class'))
         out.mkdir(parents=True, exist_ok=True)
-        for name, drawings in zip(APKS, ({}, drawing_files(root))):
+        for name, drawings, m_pdfs in zip(APKS, ({}, drawing_files(root)), ({}, manual_files())):
             raw = t / 'raw.apk'; shutil.copy2(t / 'base.apk', raw)
             with zipfile.ZipFile(raw, 'a', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                 z.write(t / 'dex' / 'classes.dex', 'classes.dex')
                 for f in sorted(assets.rglob('*')):
                     if f.is_file(): z.write(f, 'assets/' + f.relative_to(assets).as_posix())
                 for m, f in sorted(drawings.items()): z.write(f, f'assets/drawings/{m}.pdf', zipfile.ZIP_DEFLATED, 6)
+                for mid, f in sorted(m_pdfs.items()): z.write(f, f'assets/manuals/{mid}.pdf', zipfile.ZIP_DEFLATED, 6)
             for attempt in (1, 2, 3):      # seen once: a temporary file could not be read back; the old APK stays until a new one is verified
                 try:
                     run(align, '-f', '4', raw, t / 'aligned.apk')

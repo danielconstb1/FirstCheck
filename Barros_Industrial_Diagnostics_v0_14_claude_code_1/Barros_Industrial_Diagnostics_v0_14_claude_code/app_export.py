@@ -2,7 +2,7 @@
 import json, shutil, sys
 from collections import defaultdict, deque
 from pathlib import Path
-import alarm_notes, diagnostics as d, machine_db, maximo_link, parts_db, sectors, sensor_pictures, user_comments
+import alarm_notes, diagnostics as d, machine_db, manuals_db, maximo_link, parts_db, sectors, sensor_pictures, user_comments
 from diagnostics import io_direction
 from ladder_view import LadderIndex, addresses_of, candidates, protected_note
 from summary_view import alarm_text, concise, plc_name, signal_info, symbol_parts
@@ -62,7 +62,8 @@ def export_machine(machine, kind, db=machine_db.DB_PATH, comments=user_comments.
                [position[x['address']] for x, direct in sorted(users, key=lambda t: not t[1]) if x['address'] in position], io_direction(r['number'], e)]
         io.append(out)
     alarms += loose; src = data.get('schematic_source') or {}
-    return {'machine': machine, 'alarms': alarms, 'hidden': hidden, 'nets': nets, 'signals': signals, 'io': io, 'pictures': sensor_pictures.for_machine(machine), 'drawing': src.get('rel', '')}
+    ctrl = manuals_db.controller_for(machine, kind, data) or ''
+    return {'machine': machine, 'controller': ctrl, 'alarms': alarms, 'hidden': hidden, 'nets': nets, 'signals': signals, 'io': io, 'pictures': sensor_pictures.for_machine(machine), 'drawing': src.get('rel', '')}
 
 def export_parts(path):
     """Spare parts of all machines in one compact table: articles once, then the rows of each machine."""
@@ -98,17 +99,34 @@ def export(out, db=machine_db.DB_PATH, comments=user_comments.PATH, notes=alarm_
     for f in files: shutil.copy2(sensor_pictures.FOLDER / f, out / 'pictures' / f)
     end = f'_{sector}.js' if sector else '.js'
     (out / f'parts{end}').write_text('BARROS.parts(' + json.dumps({'sector': sector, **export_parts(sectors.parts_for(db))}, ensure_ascii=False, separators=(',', ':')) + ');', encoding='utf-8')
-    index = [{'id': m['machine'], 'name': m['operation'], 'kind': m['kind'], 'sector': sector, 'alarms': r[1], 'io': r[4], 'drawing': bool(r[6])} for m, r in zip(machines, rows)]
+    index = [{'id': m['machine'], 'name': m['operation'], 'kind': m['kind'], 'sector': sector, 'controller': manuals_db.controller_for(m['machine'], m['kind']) or '', 'alarms': r[1], 'io': r[4], 'drawing': bool(r[6])} for m, r in zip(machines, rows)]
     hidden = {}
     for i, r in enumerate(rows):
         for n, why in r[8].items(): hidden.setdefault(why, {}).setdefault(n, []).append(i)
     (out / f'index{end}').write_text('BARROS.index(' + json.dumps({'sector': sector, 'alarms': [[i, *a] for i, r in enumerate(rows) for a in r[7]], 'hidden': hidden}, ensure_ascii=False, separators=(',', ':')) + ');', encoding='utf-8')
     return rows, index, max(m['built_at'] for m in machines)[:10]
 
+def export_manuals(out, path=manuals_db.DB_PATH, controllers=None):
+    """One offline JS manual alarm index per controller family (loaded on demand in Android)."""
+    out = Path(out); out.mkdir(parents=True, exist_ok=True); written = []
+    if not manuals_db.available(path): return written
+    by_ctrl = defaultdict(dict)
+    for m in manuals_db.list_manuals(path=path):
+        if controllers is None or m['controller'] in controllers: by_ctrl[m['controller']][m['id']] = m['title']
+    for ctrl, titles in sorted(by_ctrl.items()):
+        rows = [[a['code'], a['category'], a['title'], a['cause'], a['remedy'], a['manual_id'], a['page']] for a in manuals_db.all_alarms(ctrl, path=path)]
+        payload = {'controller': ctrl, 'label': manuals_db.controller_label(ctrl), 'manuals': titles, 'alarms': rows}
+        p = out / f'manuals_{ctrl}.js'
+        p.write_text('BARROS.manuals(' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')).replace('\u2028', ' ').replace('\u2029', ' ') + ');', encoding='utf-8')
+        written.append((ctrl, len(rows), p.stat().st_size))
+    return written
+
 def export_all(out):
     """Every sector that has a database, and the list of machines the app starts with."""
     rows, index, built, there = [], [], '', sectors.available()
     for s in there: r, i, b = export(out, s.db, sector=s.name); rows += r; index += i; built = max(built, b)
+    used_ctrls = {m['controller'] for m in index if m.get('controller')}
+    if used_ctrls: export_manuals(out, controllers=used_ctrls)
     (Path(out) / 'machines.js').write_text('BARROS.machines(' + json.dumps({'built': built, 'sectors': [{'id': s.name, 'title': s.title} for s in there], 'list': index}, ensure_ascii=False) + ');', encoding='utf-8')
     return rows
 

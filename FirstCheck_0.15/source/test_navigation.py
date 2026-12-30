@@ -24,7 +24,7 @@ class NavigationTests(unittest.TestCase):
                         data={'symbols':{}},output=Mock(),detail=Mock(),ladder=Mock(),
                         ladder_note=Mock(),write_text=Mock(),concise=Mock(return_value='Summary'),
                         matching_transfers=Mock(),transfers=Mock(),candidates=lambda d,a,*_: [a],
-                        draw_ladder=draw,describe_hmi=Mock(return_value=''),diagnose=Mock(return_value='Trace'),current_page=[None],
+                        draw_ladder=draw,describe_hmi=Mock(return_value=''),diagnose=Mock(return_value='Trace'),current_page=[None],current_manual=[None],
                         nav=[],current_row=[None],ladder_path=Mock(),back_button=Mock(),NO_LADDER={},cancel_click=Mock(),scale_ladder=Mock(),show_position=Mock(),show_title=Mock(),theme=Mock(),alarm_title=Mock(),alarm_sub=Mock(),alarm_name=lambda r:r['message'],signal_name=str)
                 exec(compile(ast.Module(body=callbacks,type_ignores=[]),'<gui callbacks>','exec'),ns)
                 for i,row in enumerate(rows):

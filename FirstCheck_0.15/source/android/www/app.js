@@ -4,7 +4,7 @@
 var BARROS = (function () {
   'use strict';
   var esc = LADDER.esc, el = function (id) { return document.getElementById(id); }, view = el('view');
-  var machines = [], built = '', data = null, loading = null, zoom = null, search = {}, kind = {}, scroll = {}, shown = '', index = null, zoomed = '', parts = null, pick = {}, sectors = [], sector = '', indexes = {}, allParts = {}, up = '', started = false;
+  var machines = [], built = '', data = null, loading = null, zoom = null, search = {}, kind = {}, scroll = {}, shown = '', index = null, zoomed = '', parts = null, pick = {}, sectors = [], sector = '', indexes = {}, allParts = {}, manuals = {}, loadingManual = {}, up = '', started = false;
   var STEP = 80;
 
   function load(k) { try { var x = JSON.parse(localStorage.getItem(k)); return Array.isArray(x) ? x : []; } catch (e) { return []; } }
@@ -14,7 +14,9 @@ var BARROS = (function () {
   function star(on) { var s = el('star'); s.hidden = on === undefined; s.className = on ? 'on' : ''; s.setAttribute('aria-pressed', String(!!on)); }
   function app() { return window.BarrosApp || null; }
   function hasDrawing() { try { return !!(app() && data && app().hasDrawing(data.machine)); } catch (e) { return false; } }
+  function hasManual(id) { try { return !!(app() && app().hasManual && app().hasManual(id)); } catch (e) { return false; } }
   function page(n) { return hasDrawing() ? '<a class="page" data-page="' + n + '">Drawing page ' + n + '</a>' : 'Drawing page ' + n; }
+  function manualPage(id, n) { return hasManual(id) ? '<a class="page" data-manual="' + esc(id) + '" data-mpage="' + n + '">Manual ' + esc(id) + ' page ' + n + '</a>' : 'Manual ' + esc(id) + ' page ' + n; }
   function info(m) { return machines.filter(function (x) { return x.id === m; })[0] || { id: m, name: '', kind: '' }; }
   function own() { return machines.filter(function (m) { return m.sector === sector; }); }
   function inSector(name) { sector = name; index = indexes[name] || null; parts = allParts[name] || null; try { localStorage.setItem('sector', name); } catch (e) { /* only a shortcut */ } }
@@ -123,8 +125,31 @@ var BARROS = (function () {
       } else {
         rows = data.alarms.filter(function (a) { return a.h ? a.n.toLowerCase() === t || a.a.toLowerCase() === t : !t || [a.n, a.a, a.m, a.k].join(' ').toLowerCase().indexOf(t) >= 0; });
         var why = Object.keys(data.hidden).filter(function (n) { return n.toLowerCase() === t; })[0];
-        view.innerHTML = (why ? '<p class="alert">' + esc(why + ': ' + data.hidden[why]) + '</p>' : '') + '<p class="count">' + rows.length + ' of ' + data.alarms.filter(function (a) { return !a.h; }).length + ' alarms</p>';
-        back = more(rows, alarmRow, 'No alarm found.');
+        var ctrl = data.controller || info(m).controller || '', mpack = ctrl ? manuals[ctrl] : null, mrows = [];
+        if (ctrl && !mpack && !loadingManual[ctrl]) {
+          loadingManual[ctrl] = true;
+          var here = location.hash;
+          script('data/manuals_' + ctrl + '.js', function () { delete loadingManual[ctrl]; if (location.hash === here && el('q') && el('q').value.trim()) fill(); }, function () { delete loadingManual[ctrl]; });
+        }
+        if (mpack && t.length >= 2) {
+          var seen = {}; rows.forEach(function (a) { if (a.n) seen[a.n.toUpperCase()] = 1; });
+          var exactM = [], otherM = [], tUp = t.toUpperCase(), tNum = tUp.replace(/^[A-Z]+0*/, '');
+          mpack.alarms.forEach(function (e, idx) {
+            var code = e[0].toUpperCase(); if (seen[code]) return;
+            var cNum = code.replace(/^[A-Z]+0*/, '');
+            if (code === tUp || (tNum && cNum === tNum && /^\d+$/.test(tNum))) exactM.push([idx, e]);
+            else if (!rows.length && (code.indexOf(tUp) >= 0 || (e[2] + ' ' + e[3] + ' ' + e[4]).toLowerCase().indexOf(t) >= 0)) otherM.push([idx, e]);
+          });
+          mrows = exactM.concat(otherM).slice(0, 25);
+        }
+        view.innerHTML = (why ? '<p class="alert">' + esc(why + ': ' + data.hidden[why]) + '</p>' : '') + '<p class="count">' + rows.length + ' of ' + data.alarms.filter(function (a) { return !a.h; }).length + ' alarms' + (mrows.length ? ' + ' + mrows.length + ' from manual' : '') + '</p>';
+        back = more(rows, alarmRow, mrows.length ? '' : 'No alarm found.');
+        if (mrows.length) {
+          view.insertAdjacentHTML('beforeend', '<h3>Manufacturer manual (' + esc(mpack.label || ctrl) + ')</h3>' + mrows.map(function (item) {
+            var idx = item[0], e = item[1];
+            return '<button class="row" data-go="#/' + m + '/m/' + idx + '"><small><b>' + esc(e[0]) + '</b><span>Manual · ' + esc(e[5]) + ' p.' + e[6] + '</span></small><div>' + esc(e[2] || '[see manual]') + '</div></button>';
+          }).join(''));
+        }
       }
       return back;
     }
@@ -134,7 +159,11 @@ var BARROS = (function () {
   }
 
   function told(t) { return t ? t.map(function (i) { return data.lines[i]; }).join('\n') : ''; }      // every line is stored once
-  function links(s) { return esc(s).replace(/PDF page (\d+)/g, function (_, n) { return page(n); }); }
+  function links(s) {
+    return esc(s)
+      .replace(/PDF page (\d+)/g, function (_, n) { return page(n); })
+      .replace(/Manual \[([^\]]+)\] page (\d+)/g, function (_, id, n) { return manualPage(id, n); });
+  }
   function part(s) {      // '+1CF1-1BE121.0: CODE | SUPPLIER | NAME'; the code opens the parts list
     var i = s.indexOf(': '), x = s.slice(i + 2).split(' | ');
     return '<div class="part"><a class="page" data-parts="' + data.machine + '" data-find="' + esc(x[0]) + '">' + esc(x[0]) + '</a> ' + esc(x.slice(1).join(', ')) + '<br><span class="f">' + esc(s.slice(0, i)) + '</span></div>';
@@ -279,11 +308,35 @@ var BARROS = (function () {
       (typeof s === 'string' ? '' : '<details><summary>PLC details</summary>' + s[1] + '</details>') + '</div>';
   }
   function speech() { try { return localStorage.getItem('language') || ''; } catch (e) { return ''; } }
+  function manualAlarmScreen(m, idx) {
+    var ctrl = data.controller || info(m).controller || '', mpack = ctrl ? manuals[ctrl] : null;
+    if (!mpack) {
+      header(m, 'Loading manual...', true); tabs(null); tools(''); view.innerHTML = '<p class="count">Loading...</p>';
+      var here = location.hash;
+      script('data/manuals_' + ctrl + '.js', function () { if (location.hash === here) manualAlarmScreen(m, idx); }, function () { view.innerHTML = '<p class="alert">Manual index could not be read.</p>'; });
+      return;
+    }
+    var e = mpack.alarms[idx]; if (!e) return go('#/' + m + '/alarms');
+    header(e[0], (info(m).name ? info(m).name + ' ' : '') + m, true); tabs(null); tools('');
+    var mTitle = (mpack.manuals && mpack.manuals[e[5]]) || e[5];
+    view.innerHTML = '<div class="sum"><h2 class="gig' + (e[0].length > 10 ? ' long' : '') + '" style="margin:0">' + esc(e[0]) + '</h2><p class="say">' + esc(e[2] || '') + '</p>' +
+      '<p class="quiet">' + esc(mpack.label || ctrl) + (e[1] ? ' · ' + esc(e[1]) + ' alarm' : '') + ' · Not in machine PLC/PMC alarm list</p>' +
+      (e[3] ? '<h3>Cause</h3><p>' + esc(e[3]) + '</p>' : '') +
+      (e[4] ? '<h3>Remedy</h3><p>' + esc(e[4]) + '</p>' : '') +
+      '<h3>Source</h3><p>' + esc(mTitle) + '<br>' + manualPage(e[5], e[6]) + '</p>' +
+      (hasManual(e[5]) ? '<button class="next" data-manual="' + esc(e[5]) + '" data-mpage="' + e[6] + '">Open manual PDF (page ' + e[6] + ')</button>' : '') +
+      '<p class="quiet">Offline manufacturer manual reference.</p></div>';
+  }
   function signalScreen(m, a) {
     if (zoomed !== 'ladder') { zoom = null; zoomed = 'ladder'; }
     var s = data.signals[a] || {}, local = a.indexOf('VL') === 0;
     header((local ? '' : a + ' ') + (s.s || (local ? a : '')), s.c || [info(m).name, m].filter(Boolean).join('  |  '), true); tabs(null); tools('');
-    view.innerHTML = (s.p && s.l ? '<div class="info">' + page(s.p) + '</div>' : '') + ladder(s.l, [a], esc(told(s.i) || 'Not found in this program.').replace("Click &#39;Open drawing&#39; to see this page.", '').replace("Click 'Open drawing' to see this page.", '').replace(/PDF page (\d+)/, function (_, n) { return page(n); }), s.y === undefined ? '' : data.lines[s.y]);
+    var fallback = esc(told(s.i) || 'Not found in this program.')
+      .replace("Click &#39;Open drawing&#39; to see this page.", '').replace("Click 'Open drawing' to see this page.", '')
+      .replace("Click &#39;Open manual&#39; to see this page.", '').replace("Click 'Open manual' to see this page.", '')
+      .replace(/PDF page (\d+)/g, function (_, n) { return page(n); })
+      .replace(/Manual \[([^\]]+)\] page (\d+)/g, function (_, id, n) { return manualPage(id, n); });
+    view.innerHTML = (s.p && s.l ? '<div class="info">' + page(s.p) + '</div>' : '') + ladder(s.l, [a], fallback, s.y === undefined ? '' : data.lines[s.y]);
     rescale(); pinch();
   }
   function channelScreen(m, i) {
@@ -402,7 +455,7 @@ var BARROS = (function () {
       shown = location.hash; header(p[2], [info(m).name, m].filter(Boolean).join('  |  '), true); tabs(null); tools(''); view.innerHTML = '<p class="alert">This alarm is not in the current data of this machine.</p>'; return;
     }
     shown = location.hash;
-    if (p[1] === 'a') alarmScreen(m, +p[2], p[3]); else if (p[1] === 's') signalScreen(m, p[2]); else if (p[1] === 'c') channelScreen(m, +p[2]); else if (p[1] === 'parts') { partsScreen(m); return; } else if (p[1] === 'p') { partScreen(m, +p[2]); return; } else { listScreen(m, p[1] === 'io' ? 'io' : 'alarms'); return; }
+    if (p[1] === 'a') alarmScreen(m, +p[2], p[3]); else if (p[1] === 'm') manualAlarmScreen(m, +p[2]); else if (p[1] === 's') signalScreen(m, p[2]); else if (p[1] === 'c') channelScreen(m, +p[2]); else if (p[1] === 'parts') { partsScreen(m); return; } else if (p[1] === 'p') { partScreen(m, +p[2]); return; } else { listScreen(m, p[1] === 'io' ? 'io' : 'alarms'); return; }
     view.scrollTop = scroll[shown] || 0;
   }
 
@@ -410,7 +463,7 @@ var BARROS = (function () {
   window.addEventListener('resize', function () { tall = Math.max(tall, window.innerHeight); document.body.classList.toggle('typing', window.innerHeight < tall * .75 && document.activeElement && document.activeElement.id === 'q'); });
   view.addEventListener('scroll', function () { if (shown === location.hash) scroll[shown] = view.scrollTop; }, { passive: true });
   document.addEventListener('click', function (e) {
-    var t = e.target.closest ? e.target.closest('[data-parts],[data-go],[data-tab],[data-page],[data-zoom],[data-a],[data-lang],[data-color],.two [data-mode]') : null; if (!t) return;
+    var t = e.target.closest ? e.target.closest('[data-parts],[data-go],[data-tab],[data-page],[data-manual],[data-zoom],[data-a],[data-lang],[data-color],.two [data-mode]') : null; if (!t) return;
     if (t.hasAttribute('data-lang')) { try { localStorage.setItem('language', t.getAttribute('data-lang')); } catch (x) { /* until the next alarm */ } el('say').textContent = t.getAttribute('data-say'); Array.prototype.forEach.call(t.parentNode.children, function (b) { b.className = b === t ? 'on' : ''; }); return; }
     if (t.hasAttribute('data-color') || t.hasAttribute('data-mode')) { LOOK.set(t.hasAttribute('data-color') ? +t.getAttribute('data-color') : null, t.getAttribute('data-mode')); lookScreen(); return; }
     if (t.hasAttribute('data-parts')) { var id = t.getAttribute('data-parts'), to = '#/' + id + '/parts'; search[id + 'parts'] = t.getAttribute('data-find') || el('q').value; pick[id + 'parts'] = { g: t.hasAttribute('data-find') ? '' : pick[sector + 'parts'].g, p: '' }; scroll[to] = 0; go(to); }
@@ -420,6 +473,7 @@ var BARROS = (function () {
       location.replace(t.getAttribute('data-tab'));
     }      // tabs do not fill the Back history
     else if (t.hasAttribute('data-page')) app().openDrawing(data.machine, +t.getAttribute('data-page'));
+    else if (t.hasAttribute('data-manual')) app().openManual(t.getAttribute('data-manual'), +t.getAttribute('data-mpage'));
     else if (t.hasAttribute('data-zoom')) setZoom(+t.getAttribute('data-zoom'));
     else { var h = '#/' + data.machine + '/s/' + enc(t.getAttribute('data-a')); if (h !== location.hash) { scroll[h] = 0; go(h); } }
   });
@@ -429,6 +483,7 @@ var BARROS = (function () {
     machines: function (x) { machines = x.list; sectors = x.sectors; built = x.built; route(); },
     data: function (x) { data = x; },
     parts: function (x) { allParts[x.sector] = x; },
-    index: function (x) { indexes[x.sector] = x; }
+    index: function (x) { indexes[x.sector] = x; },
+    manuals: function (x) { manuals[x.controller] = x; }
   };
 })();

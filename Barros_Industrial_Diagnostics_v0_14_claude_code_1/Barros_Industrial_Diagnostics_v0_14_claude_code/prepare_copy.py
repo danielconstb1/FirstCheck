@@ -7,7 +7,7 @@ Rebuild the databases only in the original folder: the machine backups are there
 """
 import os, shutil
 from pathlib import Path
-import alarm_notes, coverage, make_portable, maximo_link, sectors, user_comments
+import alarm_notes, coverage, make_portable, manuals_db, maximo_link, sectors, user_comments
 
 CODE = Path(__file__).resolve().parent
 
@@ -20,6 +20,8 @@ def prepare(code=CODE, original=make_portable.ORIGINAL):
     if lost: raise SystemExit(f'Not found in {source}: {", ".join(lost)}')
     data.mkdir(exist_ok=True)
     for n in names: tmp = data / (n + '.tmp'); shutil.copy2(source / n, tmp); os.replace(tmp, data / n); made.append(data / n)
+    if (source / manuals_db.NAME).is_file():
+        tmp = data / (manuals_db.NAME + '.tmp'); shutil.copy2(source / manuals_db.NAME, tmp); os.replace(tmp, data / manuals_db.NAME); made.append(data / manuals_db.NAME)
     for m in (user_comments, alarm_notes):      # a text already in this copy stays
         for folder in (source, original / make_portable.NAME / 'app' / 'data'): m.merge(folder / m.PATH.name, data / m.PATH.name)
     known = original / coverage.FOLDER / coverage.KNOWN      # without it the release could not see a lost alarm

@@ -33,15 +33,16 @@ public class DrawingActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private PageView view;
     private TextView label;
-    private String machine;
+    private String machine, folder;
     private int page, count, wanted;
     private PdfRenderer pdf;                        // used only on the worker
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        folder = "manuals".equals(getIntent().getStringExtra("folder")) ? "manuals" : "drawings";
         machine = String.valueOf(getIntent().getStringExtra("machine"));
-        if (!machine.matches("SV\\d+")) { finish(); return; }
+        if (!machine.matches("manuals".equals(folder) ? "[A-Za-z0-9_.-]+" : "SV\\d+")) { finish(); return; }
         page = state != null ? state.getInt("page") : getIntent().getIntExtra("page", 1);
         LinearLayout root = new LinearLayout(this), bar = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -118,7 +119,7 @@ public class DrawingActivity extends Activity {
 
     /** PdfRenderer needs a real file: the last opened drawing is kept in the cache of the app. */
     private File copy() throws IOException {
-        File dir = new File(getCacheDir(), "drawings");
+        File dir = new File(getCacheDir(), folder);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cache");
         long version;
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime; } catch (Exception e) { version = 0; }
@@ -127,7 +128,7 @@ public class DrawingActivity extends Activity {
         File[] others = dir.listFiles();
         if (others != null) for (File o : others) o.delete();
         File tmp = new File(dir, "copy.tmp");
-        try (InputStream in = getAssets().open("drawings/" + machine + ".pdf"); OutputStream out = new FileOutputStream(tmp)) {
+        try (InputStream in = getAssets().open(folder + "/" + machine + ".pdf"); OutputStream out = new FileOutputStream(tmp)) {
             byte[] buf = new byte[1 << 16];
             for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
         }

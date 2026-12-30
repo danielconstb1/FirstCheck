@@ -3,7 +3,7 @@
     python make_exe.py [root folder]      -> <root>\\FirstCheck.exe
 Refreshes the portable folder first, then packs it. Uses only the C# compiler that comes with Windows; nothing is downloaded.
 """
-import os, struct, subprocess, sys, tempfile, time, zipfile, zlib
+import argparse, os, struct, subprocess, sys, tempfile, time, zipfile, zlib
 from pathlib import Path
 import make_portable, product
 
@@ -58,6 +58,10 @@ def build(folder, target, name=None, csc=CSC):
     make_portable.move(tmp, target); return target
 
 if __name__ == '__main__':
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else HERE.parents[1]); folder, missing = make_portable.build(root)
+    ap = argparse.ArgumentParser(description='Build single-file FirstCheck.exe.')
+    ap.add_argument('root', nargs='?', type=Path, default=HERE.parents[1])
+    ap.add_argument('--include-manuals', action='store_true', help='Include manufacturer manual PDFs inside the portable copy and exe')
+    args = ap.parse_args()
+    root = args.root; folder, missing = make_portable.build(root, include_manuals=args.include_manuals)
     target = build(folder, root / NAME)
-    print(f'Ready: {target} ({target.stat().st_size / 1e6:.0f} MB)' + (' | drawings not found: ' + ', '.join(missing) if missing else ''))
+    print(f'Ready: {target} ({target.stat().st_size / 1e6:.0f} MB)' + (' | files not found: ' + ', '.join(missing) if missing else ''))

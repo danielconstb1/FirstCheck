@@ -97,19 +97,28 @@ def shelf(parent, room, place):
     tk.Label(box, text=room, background=TAG, foreground=TAGINK, font=(NUM, 16, 'bold')).pack(anchor='w', padx=(10, 16), pady=(4, 0)); tk.Label(box, text=place, background=TAG, foreground=TAGINK, font=(FONT, 11)).pack(anchor='w', padx=(10, 16), pady=(0, 6))
     return box
 
-def prepare_summary(widget, open_page):
-    """Tags of the summary. A click on 'PDF page N' opens that page of the drawing."""
+def prepare_summary(widget, open_page, open_manual=None):
+    """Tags of the summary. A click on 'PDF page N' opens that page of the drawing; 'Manual [ID] page N' opens the manual."""
     widget.configure(font=(FONT, 11), background=SURFACE, foreground=INK, relief='flat', borderwidth=0, padx=16, pady=8, spacing1=2, spacing3=2, cursor='arrow')
     widget.tag_configure('head', font=(FONT, 13, 'bold'), foreground=INK, spacing1=4, spacing3=4)
     widget.tag_configure('title', font=(FONT, 13, 'bold')); widget.tag_configure('device', font=(NUM, 13, 'bold'))
     widget.tag_configure('wrap', lmargin2=44); widget.tag_configure('quiet', foreground=MUTED, font=(FONT, 9))
     widget.tag_configure('maximo', lmargin1=26, lmargin2=26, spacing1=4, spacing3=8); widget.tag_configure('shelf', background=TAG, foreground=TAGINK, font=(NUM, 13, 'bold'))
     widget.tag_configure('page', foreground=LINK, underline=True)
+    widget.tag_configure('manual', foreground=LINK, underline=True)
     widget.tag_bind('page', '<Enter>', lambda _: widget.configure(cursor='hand2')); widget.tag_bind('page', '<Leave>', lambda _: widget.configure(cursor='arrow'))
+    widget.tag_bind('manual', '<Enter>', lambda _: widget.configure(cursor='hand2')); widget.tag_bind('manual', '<Leave>', lambda _: widget.configure(cursor='arrow'))
     def click(event):
         i = widget.index(f'@{event.x},{event.y}'); span = widget.tag_prevrange('page', i + '+1c')
         if span: open_page(int(widget.get(*span).split()[-1]))
+    def click_manual(event):
+        if not open_manual: return
+        i = widget.index(f'@{event.x},{event.y}'); span = widget.tag_prevrange('manual', i + '+1c')
+        if not span: return
+        m = re.fullmatch(r'Manual \[([^\]]+)\] page (\d+)', widget.get(*span))
+        if m: open_manual(m.group(1), int(m.group(2)))
     widget.tag_bind('page', '<Button-1>', click)
+    widget.tag_bind('manual', '<Button-1>', click_manual)
 
 def summary_tags(text):
     """[(line number, first column, last column, tag)] for a summary."""
@@ -128,6 +137,7 @@ def summary_tags(text):
         m = re.match(r'  \[ \] ([^|]+)\|', line) or re.match(r'  (\S+) ', line)
         if m: out.append((n, m.start(1), m.end(1), 'device'))
         out += [(n, m.start(), m.end(), 'page') for m in re.finditer(r'PDF page \d+', line)]
+        out += [(n, m.start(), m.end(), 'manual') for m in re.finditer(r'Manual \[[^\]]+\] page \d+', line)]
     return out
 
 def style_summary(widget, text):

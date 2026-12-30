@@ -3,9 +3,9 @@
     python make_portable.py [root folder]      -> <root>\\FirstCheck_Portable
 Copies this program, the ready database, the electrical drawings and the local Python. Only reads the sources.
 """
-import os, shutil, sys, time
+import argparse, os, shutil, sys, time
 from pathlib import Path
-import alarm_notes, machine_db, maximo_link, product, sectors, user_comments
+import alarm_notes, machine_db, manuals_db, maximo_link, product, sectors, user_comments
 
 NAME, MARK = 'FirstCheck_Portable', 'PORTABLE_COPY.txt'
 SKIP_LIB = shutil.ignore_patterns('__pycache__', '*.pyc', 'test', 'tests', 'idlelib', 'ensurepip', 'site-packages', 'turtledemo', 'lib2to3', 'venv')
@@ -36,7 +36,7 @@ def move(source, target, seconds=10):
             if time.monotonic() >= end: raise
             time.sleep(.2)
 
-def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefix), db=machine_db.DB_PATH):
+def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefix), db=machine_db.DB_PATH, include_manuals=False):
     root, code, python = Path(root).resolve(), Path(code), Path(python); target = root / NAME; tmp = root / (NAME + '.tmp'); old = root / (NAME + '.old')
     for p in (target, tmp, old):
         if p.exists() and not (p / MARK).exists(): raise SystemExit(f'{p} exists and was not made by this script. Rename it first.')
@@ -45,7 +45,7 @@ def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefi
         if p.exists(): shutil.rmtree(p)
     app = tmp / 'app'; (app / 'data').mkdir(parents=True); (tmp / MARK).write_text(README, encoding='utf-8')
     for f in code.iterdir():
-        if f.is_file() and (f.suffix == '.py' and not f.name.startswith('test_') and f.name not in ('make_portable.py', 'make_exe.py', 'app_export.py', 'build_android.py', 'coverage.py', 'release.py', 'prepare_copy.py') or f.suffix in ('.txt', '.csv') or f.name == 'README.md'): shutil.copy2(f, app / f.name)
+        if f.is_file() and (f.suffix == '.py' and not f.name.startswith('test_') and f.name not in ('make_portable.py', 'make_exe.py', 'app_export.py', 'build_android.py', 'coverage.py', 'release.py', 'prepare_copy.py', 'manuals_import.py') or f.suffix in ('.txt', '.csv') or f.name == 'README.md'): shutil.copy2(f, app / f.name)
     shutil.copytree(code / 'vendor', app / 'vendor', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     if (code / 'pictures').is_dir(): shutil.copytree(code / 'pictures', app / 'pictures')
     ready = [Path(db)] + [p for s in sectors.SECTORS for p in [Path(db).with_name(s.db.name)] if p != Path(db) and p.exists()]
@@ -54,6 +54,8 @@ def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefi
         if parts.exists(): shutil.copy2(parts, app / 'data' / parts.name)
     stock = Path(db).with_name(maximo_link.NAME)
     if stock.exists(): shutil.copy2(stock, app / 'data' / stock.name)
+    manuals_file = Path(db).with_name(manuals_db.NAME)
+    if manuals_file.exists(): shutil.copy2(manuals_file, app / 'data' / manuals_file.name)
     comments = app / 'data' / user_comments.PATH.name
     for source in (target / 'app' / 'data' / user_comments.PATH.name, code / 'data' / user_comments.PATH.name): user_comments.merge(source, comments)
     for source in (target / 'app' / 'data' / alarm_notes.PATH.name, code / 'data' / alarm_notes.PATH.name): alarm_notes.merge(source, app / 'data' / alarm_notes.PATH.name)
@@ -62,6 +64,12 @@ def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefi
         drawing = from_root(root, rel)
         if not drawing.exists(): missing.append(rel); continue
         (tmp / rel).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(drawing, tmp / rel)
+    if include_manuals and manuals_file.exists():
+        for m in manuals_db.list_manuals(path=manuals_file):
+            pdf = manuals_db.resolve_pdf(m, manuals_file)
+            if not pdf: missing.append('Manuals/' + m['rel_path']); continue
+            dest = tmp / 'Manuals' / m['rel_path']
+            dest.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(pdf, dest)
     for f in python.iterdir():
         if f.is_file() and (f.suffix.lower() == '.dll' or f.name.lower() in ('python.exe', 'pythonw.exe', 'license.txt')): (tmp / 'python').mkdir(exist_ok=True); shutil.copy2(f, tmp / 'python' / f.name)
     for d in ('DLLs', 'Lib', 'tcl'): shutil.copytree(python / d, tmp / 'python' / d, ignore=SKIP_LIB)
@@ -78,6 +86,10 @@ def drawings(db):
     with machine_db._open(db) as con: return [r[0] for r in con.execute("SELECT DISTINCT path FROM sources WHERE kind='drawing' ORDER BY path")]
 
 if __name__ == '__main__':
-    target, missing = build(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[2])
+    ap = argparse.ArgumentParser(description='Build portable FirstCheck folder.')
+    ap.add_argument('root', nargs='?', default=str(Path(__file__).resolve().parents[2]))
+    ap.add_argument('--include-manuals', action='store_true', help='Also copy referenced manufacturer manual PDFs into Manuals/')
+    args = ap.parse_args()
+    target, missing = build(args.root, include_manuals=args.include_manuals)
     size = sum(f.stat().st_size for f in target.rglob('*') if f.is_file())
-    print(f'Portable folder ready: {target} ({size / 1e6:.0f} MB)' + (' | drawings not found: ' + ', '.join(missing) if missing else ''))
+    print(f'Portable folder ready: {target} ({size / 1e6:.0f} MB)' + (' | files not found: ' + ', '.join(missing) if missing else ''))

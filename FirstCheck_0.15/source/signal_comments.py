@@ -1,5 +1,6 @@
 """Comment of each signal for the ladder graphic, always with its origin. Nothing is guessed."""
 import re
+import manuals_db
 from summary_view import symbol_parts, alarm_name
 from system_bits import SYSTEM_BITS
 
@@ -53,6 +54,10 @@ class Comments:
         if not text: text = self.data.get('places', {}).get(a, '')
         if not text and a in self.data.get('sister_comments', {}):
             c, machine = self.data['sister_comments'][a]; text = f'{c} (≈ {machine})'
+        if not text:
+            ctrl = manuals_db.controller_for(self.data.get('machine', ''), self.data.get('kind', ''), self.data)
+            sig = manuals_db.lookup_signal(ctrl, a, path=manuals_db.db_path_for(self.data)) if ctrl else None
+            if sig: text = f"{sig['name']} (manual)"
         return text
 
     def _name(self, a):

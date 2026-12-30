@@ -4,7 +4,7 @@ from collections import defaultdict
 from system_bits import SYSTEM_BITS, ADDRESS, system_label, writer_blocked, is_project_constant
 from schematic_import import describe as describe_field
 from check_list import check_lines, short_device
-import nc_alarms, sensor_pictures
+import manuals_db, nc_alarms, sensor_pictures
 from alarm_server import NO_LINK
 
 def symbol_parts(detail):
@@ -67,6 +67,10 @@ def signal_info(data,a):
     elif a.startswith('F'):out.append('Signal from the CNC (NC to PMC): check the CNC side.')
     elif a.startswith('X'):out.append('Input signal; this channel was not found in the drawing.')
     else:out.append('No instruction in this program turns this signal on (HMI, CNC, or a byte/word instruction).')
+    ctrl=manuals_db.controller_for(data.get('machine',''),data.get('kind',''),data)
+    sig_ref=manuals_db.lookup_signal(ctrl,a,path=manuals_db.db_path_for(data)) if ctrl else None
+    if sig_ref:
+        out+=['','MANUFACTURER MANUAL (interface signal)','  '+manuals_db.format_signal_line(sig_ref),"  Click 'Open manual' to see this page."]
     return '\n'.join(out)
 
 def siemens_origin(a,tia=False,nc=True):
@@ -89,7 +93,12 @@ def refs_by_address(refs):
     return _last[2]
 
 def concise(data,row,matching_transfers,transfers):
+    if row.get('manual_alarm'):
+        return manuals_db.format_manual_alarm_summary(row['manual_alarm'],data.get('machine',''))
     addr=row['address'];siemens=data.get('origin')=='Siemens'
+    ctrl=manuals_db.controller_for(data.get('machine',''),data.get('kind',''),data)
+    mdb=manuals_db.db_path_for(data)
+    manual_entries=manuals_db.lookup_alarm(ctrl,row.get('number',''),path=mdb) if ctrl and row.get('number') else []
     if not addr:
         return 'NO CONFIRMED PMC ADDRESS\n'+row['message']+'\nCheck HMI history configuration.'
     if row.get('nc'):
@@ -97,6 +106,7 @@ def concise(data,row,matching_transfers,transfers):
         if row.get('translations'):out.append('HMI text: '+' | '.join(f'{k}: {v}' for k,v in row['translations'].items()))
         notes=data.get('alarm_notes',{}).get(row['number'])
         if notes:out+=['','TECHNICIAN NOTES']+notes
+        if manual_entries:out+=['']+manuals_db.format_alarm_lines(manual_entries)
         return '\n'.join(out+['']+nc_alarms.summary_lines(row,data['symbols'])+['','OFFLINE: static code evidence only. No live values. The NC programs are the copy of the backup; the machine can have a newer one.'])
     if addr in SYSTEM_BITS and not row.get('picture_row'):
         sym,desc=symbol_parts(data['symbols'].get(addr,''))
@@ -132,7 +142,8 @@ def concise(data,row,matching_transfers,transfers):
     notes=data.get('alarm_notes',{}).get(row['number'] or addr)
     # what to do comes first; how the alarm is made comes after it
     warned=[f for f in row.get('facts',[]) if f==NO_LINK];result=[r for r in result if r not in warned]
-    result=[first,'']+(['TECHNICIAN NOTES']+notes+[''] if notes else [])+(warned+[''] if warned else [])+check_lines(data,row,matching_transfers,ranges,refs=idx)+sensor_pictures.summary_lines(data,row,matching_transfers,ranges,idx)+['ALARM DETAILS']+result+['','ACTIVATION — LADDER LOCATION']
+    manual_block=(manuals_db.format_alarm_lines(manual_entries)+['']) if manual_entries else []
+    result=[first,'']+(['TECHNICIAN NOTES']+notes+[''] if notes else [])+(warned+[''] if warned else [])+check_lines(data,row,matching_transfers,ranges,refs=idx)+sensor_pictures.summary_lines(data,row,matching_transfers,ranges,idx)+manual_block+['ALARM DETAILS']+result+['','ACTIVATION — LADDER LOCATION']
     writers=[]
     for a in source_addrs:
         writers.extend(r for r in idx[a] if r['kind']=='write' and not r['instruction'].startswith('RST'))
@@ -185,6 +196,10 @@ def concise(data,row,matching_transfers,transfers):
                     result.append('    RESERVE in drawing: no physical device on this channel; this condition may never occur.')
             elif not upstream:
                 result.append('    No direct writer recognized; field/indirect source not established.')
+            if ctrl:
+                sig_ref=manuals_db.lookup_signal(ctrl,a,path=mdb)
+                if sig_ref:
+                    result.append('    MANUAL SIGNAL: '+manuals_db.format_signal_line(sig_ref))
         if len(w['dependencies'])>16:result.append('  More conditions in Full trace.')
         result.append('')
     if len(writers)>8:result.append('More activation writers in Full trace.')

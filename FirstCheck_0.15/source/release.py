@@ -9,7 +9,7 @@ Stops at the first problem. When alarms were lost, the old databases come back a
 """
 import argparse, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
-import build_android, coverage, machine_db, make_exe, maximo_link, parts_db, product, sectors
+import build_android, coverage, machine_db, make_exe, manuals_db, maximo_link, parts_db, product, sectors
 
 CODE = Path(__file__).resolve().parent
 
@@ -21,12 +21,14 @@ def run(*names):
     if bad: raise SystemExit(f'STOPPED: {", ".join(map(str, bad))} did not finish. See the message above.')
 
 def databases():
-    return [p for s in sectors.SECTORS for p in (s.db, s.parts)] + [parts_db.DB_PATH.with_name(maximo_link.NAME)]
+    return [p for s in sectors.SECTORS for p in (s.db, s.parts)] + [parts_db.DB_PATH.with_name(maximo_link.NAME), manuals_db.DB_PATH]
 
 def rebuild(root, catalog):
     run(['machine_db.py', root]); run(['s7_import.py', root]); run(['parts_db.py', root])
     if catalog.exists(): run(['maximo_link.py', catalog])
     else: print(f'Maximo catalog not found ({catalog}): the shelves stay as they are.')
+    if manuals_db.MANUALS_ROOT.is_dir(): run(['manuals_import.py', manuals_db.MANUALS_ROOT])
+    else: print(f'Manuals folder not found ({manuals_db.MANUALS_ROOT}): manuals index stays as it is.')
 
 def with_way_back(files, keep, work, check):
     """Does work(), then check(). When either stops, the files are as before."""
@@ -67,13 +69,13 @@ def manifest(root, folder, files, rows, lost, gained, started):
 
 def main(argv=None):
     a = argparse.ArgumentParser(description='Tests, databases, coverage, portable folder, exe and APKs in one command.')
-    a.add_argument('root', nargs='?', type=Path, default=CODE.parents[1]); a.add_argument('--keep-databases', action='store_true'); a.add_argument('--accept-losses', action='store_true')
+    a.add_argument('root', nargs='?', type=Path, default=CODE.parents[1]); a.add_argument('--keep-databases', action='store_true'); a.add_argument('--accept-losses', action='store_true'); a.add_argument('--include-manuals', action='store_true')
     a = a.parse_args(argv); root = a.root.resolve(); folder = root / coverage.FOLDER; started = time.time()
     say(f'{product.TITLE}: tests'); run(['-m', 'unittest'])
     catalog = Path(os.environ.get('LOCALAPPDATA', '')) / 'MaximoSearch' / 'Data' / 'maximo_article_catalog.db'; checked = lambda: check(folder, a.accept_losses)
     if a.keep_databases: say('Coverage'); rows, snap, lost, gained = checked()
     else: say('Databases from the backups, then coverage'); rows, snap, lost, gained = with_way_back(databases(), CODE / 'data' / 'before_release', lambda: rebuild(root, catalog), checked)
-    say('Portable folder, exe and APKs'); run(['make_exe.py', root], ['build_android.py', root])
+    say('Portable folder, exe and APKs'); exe_cmd = ['make_exe.py', root] + (['--include-manuals'] if a.include_manuals else []); run(exe_cmd, ['build_android.py', root])
     files = [root / make_exe.NAME, *(root / build_android.FOLDER / n for n in build_android.APKS)]
     page = manifest(root, folder, files, rows, lost, gained, started); coverage.save_known(folder, snap)
     say(f'RELEASE READY in {(time.time() - started) / 60:.0f} minutes')
