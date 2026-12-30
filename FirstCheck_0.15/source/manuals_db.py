@@ -173,6 +173,13 @@ def list_manuals(controller=None, path=DB_PATH):
                     result.append(dict(id=mid, controller=ctrl, title='CNC Parameter Manual '+mid,
                                        filename=name+'.pdf', rel_path='Fanuc/'+name+'.pdf',
                                        source_path='', pages=pages, built_at=''))
+        if p.with_name('siemens_parameters.json').exists():
+            if (not controller or controller == 'siemens_840dsl') and not any(m['id']=='LIS1sl' for m in result):
+                result.append(dict(id='LIS1sl', controller='siemens_840dsl',
+                                   title='SINUMERIK 840D sl / SINAMICS S120 Parameter Manual (LIS1sl)',
+                                   filename='LIS1sl_1015_en_en-US_109481530.pdf',
+                                   rel_path='DocOnCd V4.7 SP4/data/tomcat/webapps/NCCOM04/data/LIS1sl_1015_en_en-US_109481530.pdf',
+                                   source_path='', pages=1822, built_at=''))
         return result
     except sqlite3.Error:
         return []

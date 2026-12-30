@@ -126,9 +126,13 @@ def export_manuals(out, path=None, controllers=None):
     return written
 
 def export_parameters(out, manuals_path=None):
-    parameters = Path(manuals_path or manuals_db.DB_PATH).with_name('fanuc_parameters.json')
+    base = Path(manuals_path or manuals_db.DB_PATH)
+    parameters = base.with_name('fanuc_parameters.json')
     if parameters.is_file():
         (Path(out) / 'parameters.js').write_bytes(b'BARROS.parameters(' + parameters.read_bytes() + b');')
+    siemens = base.with_name('siemens_parameters.json')
+    if siemens.is_file():
+        (Path(out) / 'siemens_parameters.js').write_bytes(b'BARROS.siemensParameters(' + siemens.read_bytes() + b');')
 
 
 def export_all(out, manuals_path=None):

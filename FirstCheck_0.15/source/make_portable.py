@@ -56,6 +56,8 @@ def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefi
     if stock.exists(): shutil.copy2(stock, app / 'data' / stock.name)
     parameters = Path(db).with_name('fanuc_parameters.json')
     if parameters.exists(): shutil.copy2(parameters, app / 'data' / parameters.name)
+    siemens_params = Path(db).with_name('siemens_parameters.json')
+    if siemens_params.exists(): shutil.copy2(siemens_params, app / 'data' / siemens_params.name)
     manuals_file = Path(db).with_name(manuals_db.NAME)
     if manuals_file.exists(): shutil.copy2(manuals_file, app / 'data' / manuals_file.name)
     comments = app / 'data' / user_comments.PATH.name

@@ -5,6 +5,7 @@ import unicodedata
 import tkinter as tk
 from tkinter import ttk
 from fanuc_parameters import INDEX
+from siemens_parameters import INDEX as SIEMENS_INDEX
 
 
 def normalize(s):
@@ -17,13 +18,15 @@ def normalize(s):
 def search(index, query, model):
     terms = normalize(query).split()
     results = []
+    exact = query.strip().lower()
     for row, title, body in index:
         if model and model != row[0]:
             continue
         if not all(t in body for t in terms):
             continue
         rank = 2 if all(t in title for t in terms) else 3
-        if row[1] == query.strip():
+        code = row[1].lower()
+        if code == exact or (exact.isdigit() and code in ('md' + exact, 'sd' + exact, 'p' + exact, 'r' + exact)):
             rank = 0
         elif 'maximum' in terms and any(t in terms and re.search(r'maximum (motor )?'+t+'|'+t+' maximum', title)
                                          for t in ('torque','speed')):
@@ -32,17 +35,17 @@ def search(index, query, model):
     return [r for _, r in sorted(results, key=lambda x:x[0])]
 
 
-def add_tab(main, open_manual):
-    if not INDEX.exists():
+def _add_param_tab(main, open_manual, index_path, tab_title, choices, hint):
+    if not index_path.exists():
         return
     frame = ttk.Frame(main, padding=12)
-    main.add(frame, text='FANUC parameters')
+    main.add(frame, text=tab_title)
     bar = ttk.Frame(frame)
     bar.pack(fill='x')
-    ttk.Label(bar, text='Number, bit, alarm or keyword').pack(side='left')
+    ttk.Label(bar, text=hint).pack(side='left')
     query = ttk.Entry(bar)
     query.pack(side='left', fill='x', expand=True, padx=8)
-    model = ttk.Combobox(bar, state='readonly', values=['All manuals','31i-A','31i-B','AC Servo','AC Spindle'])
+    model = ttk.Combobox(bar, state='readonly', values=choices)
     model.current(0)
     model.pack(side='left')
     status = ttk.Label(frame)
@@ -79,7 +82,7 @@ def add_tab(main, open_manual):
         if main.select() != str(frame):
             return
         if not index:
-            for r in json.loads(INDEX.read_text()):
+            for r in json.loads(index_path.read_text()):
                 index.append((r, normalize(' '.join(r[1:3])), normalize(' '.join(map(str,r)))))
         tree.delete(*tree.get_children())
         rows[:] = search(index, query.get(), model.get() if model.current() else '')
@@ -92,3 +95,12 @@ def add_tab(main, open_manual):
     query.bind('<KeyRelease>', refresh)
     model.bind('<<ComboboxSelected>>', refresh)
     tree.bind('<<TreeviewSelect>>', show)
+
+
+def add_tab(main, open_manual):
+    _add_param_tab(main, open_manual, INDEX, 'FANUC parameters',
+                   ['All manuals','31i-A','31i-B','AC Servo','AC Spindle'],
+                   'Number, bit, alarm or keyword')
+    _add_param_tab(main, open_manual, SIEMENS_INDEX, 'Siemens 840D',
+                   ['All manuals','840D MD/SD','S120 Drive'],
+                   'MD/SD, p/r, alarm or keyword')

@@ -88,13 +88,16 @@ var BARROS = (function () {
     var choices = [['', 'All'], ['machine', 'Machines'], ['portal', 'Portals']].concat(
       kinds.map(function(k){ return ['kind:' + k, k]; }));
     tabs(null);
+    var paramBtn = sector === 'CH3'
+      ? '<button data-go="#/siemens-parameters">Siemens 840D</button>'
+      : '<button data-go="#/parameters">FANUC parameters</button>';
     tools(find(tab ? 'Search this list' : 'Alarm, machine, operation or bit') +
-      '<div class="sectors"><button data-go="#/parameters">FANUC parameters</button></div>' +
       '<div class="scope"><div class="sectors">' + sectors.map(function(x){
         return '<button class="'+(sector===x.id?'on':'')+'" data-go="#/'+x.id+(tab?'/'+tab:'')+'">'+esc(x.id)+'</button>';
       }).join('') + '</div>' + (tab ? '' : '<select id="scope" aria-label="Machine type or manufacturer">' +
         choices.map(function(pair){return '<option value="' + esc(pair[0]) + '"' +
-          (filters[sector] === pair[0] ? ' selected' : '') + '>' + esc(pair[1]) + '</option>';}).join('') + '</select>') + '</div>');
+          (filters[sector] === pair[0] ? ' selected' : '') + '>' + esc(pair[1]) + '</option>';}).join('') + '</select>') + '</div>' +
+      '<div class="sectors paramSectors">' + paramBtn + '</div>');
     var q = el('q'), mine = sector; q.value = search[key] || '';
     if (!tab) el('scope').onchange = function(){ filters[mine] = this.value; fill(); view.scrollTop = 0; };
     function fill() {
@@ -344,6 +347,7 @@ var BARROS = (function () {
     var e = mpack.alarms[idx]; if (!e) return go('#/' + m + '/alarms');
     header(e[0], (info(m).name ? info(m).name + ' ' : '') + m, true); tabs(null); tools('');
     if (ctrl.indexOf('fanuc') === 0) tools('<button class="next" data-go="#/parameters/' + enc(e[0]) + '">Find related parameters</button>');
+    else if (ctrl.indexOf('siemens') === 0) tools('<button class="next" data-go="#/siemens-parameters/' + enc(e[0]) + '">Find related parameters</button>');
     var mTitle = (mpack.manuals && mpack.manuals[e[5]]) || e[5];
     view.innerHTML = '<div class="sum"><h2 class="gig' + (e[0].length > 10 ? ' long' : '') + '" style="margin:0">' + esc(e[0]) + '</h2><p class="say">' + esc(e[2] || '') + '</p>' +
       '<p class="quiet">' + esc(mpack.label || ctrl) + (e[1] ? ' · ' + esc(e[1]) + ' alarm' : '') + ' · Not in machine PLC/PMC alarm list</p>' +
@@ -458,33 +462,40 @@ var BARROS = (function () {
     }else{try{localStorage.setItem('language',t.dataset.prefer);}catch(x){}}
     lookScreen();
   });
-  var parameters;
+  var parameters, siemensParameters;
   function parameterText(s) {
     return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .replace(/\b(velocidade|velocity)\b/g, 'speed')
       .replace(/\b(maxim[ao]|max|limite|limitation|limit)\b/g, 'maximum')
       .replace(/\bcorrente\b/g, 'current').replace(/\breferencia\b/g, 'reference');
   }
-  function parameterScreen(initial) {
-    header('FANUC parameters', 'Read-only manual index', true);
+  function parameterList(rows) {
+    return rows.map(function (row) {
+      return {row:row, title:parameterText(row.slice(1,3).join(' ')), text:parameterText(row.join(' '))};
+    });
+  }
+  function parameterScreen(initial, isSiemens) {
+    header(isSiemens ? 'Siemens 840D' : 'FANUC parameters', 'Read-only manual index', true);
     tabs(null); tools(''); up = '#/' + sector;
-    if (!parameters) {
+    var list = isSiemens ? siemensParameters : parameters;
+    if (!list) {
       var here = location.hash;
       view.innerHTML = '<p class="count">Loading parameter index...</p>';
-      script('data/parameters.js', function () {
-        if (location.hash === here && parameters) parameterScreen(initial);
+      script(isSiemens ? 'data/siemens_parameters.js' : 'data/parameters.js', function () {
+        if (location.hash === here && (isSiemens ? siemensParameters : parameters)) parameterScreen(initial, isSiemens);
       }, function () { view.innerHTML = '<p class="alert">This package has no parameter index. Load an updated package.</p>'; });
       return;
     }
-    tools(find('Number, bit, alarm or keyword') +
+    var models = isSiemens ? ['840D MD/SD', 'S120 Drive'] : ['31i-A','31i-B','AC Servo','AC Spindle'];
+    tools(find(isSiemens ? 'MD/SD, p/r, alarm or keyword' : 'Number, bit, alarm or keyword') +
       '<div class="scope"><select id="model" aria-label="Manual"><option value="">All manuals</option>' +
-      ['31i-A','31i-B','AC Servo','AC Spindle'].map(function (m) { return '<option>'+m+'</option>'; }).join('') +
+      models.map(function (m) { return '<option>'+m+'</option>'; }).join('') +
       '</select></div>');
     var q = el('q'), model = el('model'), limit = 30;
     q.value = initial || '';
     function render() {
       var terms = parameterText(q.value.trim()).split(/\s+/), results = [], top = [];
-      parameters.forEach(function (item) {
+      list.forEach(function (item) {
         var r = item.row;
         if (model.value && r[0] !== model.value) return;
         if (!terms.every(function (t) { return item.text.includes(t); })) return;
@@ -492,7 +503,8 @@ var BARROS = (function () {
       });
       var exact = terms.join(' ');
       function priority(r) {
-        if (r[1] === exact) return 0;
+        var code = r[1].toLowerCase();
+        if (code === exact || (/^\d+$/.test(exact) && ['md'+exact,'sd'+exact,'p'+exact,'r'+exact].indexOf(code) >= 0)) return 0;
         var title = parameterText(r[2]);
         if (terms.includes('maximum') && terms.includes('torque') && /torque maximum|maximum (motor )?torque/.test(title)) return 1;
         if (terms.includes('maximum') && terms.includes('speed') && /maximum (motor )?speed/.test(title)) return 1;
@@ -514,7 +526,8 @@ var BARROS = (function () {
   function route() {
     var p = location.hash.split('/').slice(1).map(dec), m = p[0], first = !started; view.onscroll = null; el('tools').onclick = null; started = true;
     if (m === 'bin') {shown=location.hash;binScreen(p);return;}
-    if (m === 'parameters') { shown = location.hash; parameterScreen(p[1]); return; }
+    if (m === 'parameters') { shown = location.hash; parameterScreen(p[1], false); return; }
+    if (m === 'siemens-parameters') { shown = location.hash; parameterScreen(p[1], true); return; }
     if (m === 'look') { shown = location.hash; lookScreen(); return; }
     if (sectors.some(function (s) { return s.id === m; })) {
       shown = location.hash; if (m !== sector) inSector(m); if (p[1] === 'parts') partsScreen(''); else home(p[1] === 'fav' || p[1] === 'recent' ? p[1] : ''); return;
@@ -566,11 +579,8 @@ var BARROS = (function () {
     data: function (x) { data = x; },
     parts: function (x) { allParts[x.sector] = x; },
     index: function (x) { indexes[x.sector] = x; },
-    parameters: function (rows) {
-      parameters = rows.map(function (row) {
-        return {row:row, title:parameterText(row.slice(1,3).join(' ')), text:parameterText(row.join(' '))};
-      });
-    },
+    parameters: function (rows) { parameters = parameterList(rows); },
+    siemensParameters: function (rows) { siemensParameters = parameterList(rows); },
     manuals: function (x) { manuals[x.controller] = x; }
   };
 })();
