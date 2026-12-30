@@ -259,7 +259,7 @@ var BARROS = (function () {
       '<p class="quiet">' + esc(mpack.label || ctrl) + (e[1] ? ' · ' + esc(e[1]) + ' alarm' : '') + ' · Not in machine PLC/PMC alarm list</p>' +
       (e[3] ? '<h3>Cause</h3><p>' + esc(e[3]) + '</p>' : '') +
       (e[4] ? '<h3>Remedy</h3><p>' + esc(e[4]) + '</p>' : '') +
-      '<h3>Source</h3><p>' + esc(mTitle) + '<br>' + manualPage(e[5], e[6]) + '</p>' +
+      '<h3>Source</h3><p>' + esc(mTitle) + (hasManual(e[5]) ? ' · page ' + e[6] : '<br>' + manualPage(e[5], e[6])) + '</p>' +
       (hasManual(e[5]) ? '<button class="next" data-manual="' + esc(e[5]) + '" data-mpage="' + e[6] + '">Open manual PDF (page ' + e[6] + ')</button>' : '') +
       '<p class="quiet">Offline manufacturer manual reference.</p></div>';
   }

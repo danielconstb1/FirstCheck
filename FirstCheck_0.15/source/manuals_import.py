@@ -1229,7 +1229,8 @@ def _extract_manual(spec, pdf_path, manuals_root):
                 if code in trouble:
                     t_cause, t_rem, t_pg = trouble[code]
                     if t_rem:
-                        remedy = f'{t_rem} (See Troubleshooting p.{t_pg})' if not remedy else f'{remedy} {t_rem} (p.{t_pg})'
+                        remedy = t_rem if not remedy else f'{remedy} {t_rem}'
+                        pg = t_pg      # open directly on the Troubleshooting page instead of the 1-line Appendix table
                     if not cause and t_cause:
                         cause = t_cause
                     row = (ctrl, code, code_num, cat, title, cause, clean_text(remedy, 620), mid, pg)
@@ -1341,7 +1342,8 @@ def build(manuals_root=manuals_db.MANUALS_ROOT, output_db=manuals_db.DB_PATH, ca
         )
     if not manuals:
         raise SystemExit(f'No supported manuals found in {root}')
-    # Enrich any alarm entry lacking a remedy using another manual for the same controller & code (e.g. B-65515EN -> B-64485EN).
+    # Enrich any alarm entry lacking a remedy using another manual for the same controller & code (e.g. B-65515EN),
+    # pointing directly to the troubleshooting manual & page that contains the remedy.
     remedy_by_key = {}
     for row in alarms:
         ctrl, code, _, _, _, _, rem, mid, pg = row
@@ -1349,8 +1351,9 @@ def build(manuals_root=manuals_db.MANUALS_ROOT, output_db=manuals_db.DB_PATH, ca
             remedy_by_key[(ctrl, code)] = (rem, mid, pg)
     alarms = [
         (r[0], r[1], r[2], r[3], r[4], r[5],
-         f"{remedy_by_key[(r[0], r[1])][0]} ({remedy_by_key[(r[0], r[1])][1]} p.{remedy_by_key[(r[0], r[1])][2]})",
-         r[7], r[8])
+         remedy_by_key[(r[0], r[1])][0],
+         remedy_by_key[(r[0], r[1])][1],
+         remedy_by_key[(r[0], r[1])][2])
         if not r[6] and (r[0], r[1]) in remedy_by_key else r
         for r in alarms
     ]
