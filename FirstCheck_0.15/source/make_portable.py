@@ -3,13 +3,37 @@
     python make_portable.py [root folder]      -> <root>\\FirstCheck_Portable
 Copies this program, the ready database, the electrical drawings and the local Python. Only reads the sources.
 """
-import argparse, os, shutil, sys, time
+import argparse, json, os, shutil, sys, time
 from pathlib import Path
 import alarm_notes, machine_db, manuals_db, maximo_link, product, sectors, user_comments
 
 NAME, MARK = 'FirstCheck_Portable', 'PORTABLE_COPY.txt'
 SKIP_LIB = shutil.ignore_patterns('__pycache__', '*.pyc', 'test', 'tests', 'idlelib', 'ensurepip', 'site-packages', 'turtledemo', 'lib2to3', 'venv')
 LAUNCHER = '@echo off\r\nstart "" "%~dp0python\\pythonw.exe" -E -s -B "%~dp0app\\diagnostics.py"\r\n'
+DESKTOP_HTML = """<!DOCTYPE html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>FirstCheck</title>
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script src="look.js"></script>
+</head>
+<body>
+<header id="bar"><button id="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><div id="heads"><h1 id="title">FirstCheck</h1><p id="sub"></p></div><button id="sun" aria-label="Toggle light and dark"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button><button id="star" aria-label="Favorite" hidden><svg viewBox="0 0 24 24"><path d="m12 3 3 6 6 1-4.500 4.500 1 6.500L12 18l-5.500 3 1-6.500L3 10l6-1z"/></svg></button><button id="look" aria-label="Display and language" data-go="#/look" hidden><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16M8 3v4M16 10v4M10 17v4"/></svg></button></header>
+<nav id="tabs" hidden></nav>
+<div id="tools" hidden></div>
+<main id="view"></main>
+<nav id="menu" hidden></nav>
+<script src="desktop_assets.js"></script>
+<script src="desktop_bridge.js"></script>
+<script src="ladder.js"></script>
+<script src="app.js"></script>
+<script src="data/machines.js"></script>
+</body>
+</html>
+"""
 README = f"""{product.TITLE} - portable copy
 {product.CREDIT}
 
@@ -36,7 +60,7 @@ def move(source, target, seconds=10):
             if time.monotonic() >= end: raise
             time.sleep(.2)
 
-def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefix), db=machine_db.DB_PATH, include_manuals=False):
+def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefix), db=machine_db.DB_PATH, include_manuals=False, include_web=True):
     root, code, python = Path(root).resolve(), Path(code), Path(python); target = root / NAME; tmp = root / (NAME + '.tmp'); old = root / (NAME + '.old')
     for p in (target, tmp, old):
         if p.exists() and not (p / MARK).exists(): raise SystemExit(f'{p} exists and was not made by this script. Rename it first.')
@@ -64,16 +88,49 @@ def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefi
     for source in (target / 'app' / 'data' / user_comments.PATH.name, code / 'data' / user_comments.PATH.name): user_comments.merge(source, comments)
     for source in (target / 'app' / 'data' / alarm_notes.PATH.name, code / 'data' / alarm_notes.PATH.name): alarm_notes.merge(source, app / 'data' / alarm_notes.PATH.name)
     missing = []
-    for rel in [d for one in ready for d in drawings(one)]:
-        drawing = from_root(root, rel)
-        if not drawing.exists(): missing.append(rel); continue
-        (tmp / rel).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(drawing, tmp / rel)
+    drawing_map, manual_map, copied = {}, {}, set()
+    for one in ready:
+        with machine_db._open(one) as con:
+            pairs = con.execute("SELECT DISTINCT machine, path FROM sources WHERE kind='drawing' ORDER BY path").fetchall()
+        for machine, rel in pairs:
+            if rel not in copied:
+                drawing = from_root(root, rel)
+                if not drawing.exists():
+                    missing.append(rel)
+                    continue
+                (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(drawing, tmp / rel)
+                copied.add(rel)
+            if rel in copied:
+                drawing_map[machine] = rel.replace('\\', '/')
     if include_manuals and manuals_file.exists():
         for m in manuals_db.list_manuals(path=manuals_file):
             pdf = manuals_db.resolve_pdf(m, manuals_file)
             if not pdf: missing.append('Manuals/' + m['rel_path']); continue
-            dest = tmp / 'Manuals' / m['rel_path']
+            rel_dest = 'Manuals/' + m['rel_path'].replace('\\', '/')
+            dest = tmp / rel_dest
             dest.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(pdf, dest)
+            manual_map[m['id']] = rel_dest
+    docs_dir = code.parents[1] / 'docs'
+    if include_web and (docs_dir / 'app.js').is_file():
+        import app_export
+        www = app / 'www'; (www / 'data').mkdir(parents=True, exist_ok=True)
+        for name in ('style.css', 'look.js', 'ladder.js', 'app.js', 'icon-180.png', 'icon-192.png', 'icon-512.png'):
+            src = docs_dir / name
+            if src.is_file(): shutil.copy2(src, www / name)
+        pdfjs_dir = docs_dir / 'vendor' / 'pdfjs'
+        if pdfjs_dir.is_dir():
+            shutil.copytree(pdfjs_dir, www / 'vendor' / 'pdfjs')
+        bridge = code / 'desktop_bridge.js'
+        if bridge.is_file(): shutil.copy2(bridge, www / 'desktop_bridge.js')
+        (www / 'index.html').write_text(DESKTOP_HTML, encoding='utf-8')
+        if Path(db).resolve() == machine_db.DB_PATH.resolve():
+            app_export.export_all(www / 'data', manuals_path=manuals_file)
+        else:
+            _, index, built = app_export.export(www / 'data', db, comments=comments, notes=app / 'data' / alarm_notes.PATH.name, workers=1, sector='CH2')
+            app_export.export_parameters(www / 'data', manuals_path=manuals_file)
+            (www / 'data' / 'machines.js').write_text('BARROS.machines(' + json.dumps({'built': built, 'sectors': [{'id': 'CH2', 'title': 'CH2 machines'}], 'list': index}, ensure_ascii=False) + ');', encoding='utf-8')
+        (www / 'pdf_map.json').write_text(json.dumps({'drawings': drawing_map, 'manuals': manual_map}, indent=1), encoding='utf-8')
     for f in python.iterdir():
         if f.is_file() and (f.suffix.lower() == '.dll' or f.name.lower() in ('python.exe', 'pythonw.exe', 'license.txt')): (tmp / 'python').mkdir(exist_ok=True); shutil.copy2(f, tmp / 'python' / f.name)
     for d in ('DLLs', 'Lib', 'tcl'): shutil.copytree(python / d, tmp / 'python' / d, ignore=SKIP_LIB)

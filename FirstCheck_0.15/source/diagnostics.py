@@ -1312,13 +1312,17 @@ def run_window(sector,resume=None):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description='Offline FANUC mnemonic prototype')
-    p.add_argument('files',nargs='*'); p.add_argument('--machine',default='Local test');p.add_argument('--alarm');p.add_argument('--detail',action='store_true');p.add_argument('--signal');p.add_argument('--hmi');p.add_argument('--picture');p.add_argument('--history-blocks',default='');p.add_argument('--json');p.add_argument('--db');p.add_argument('--schematic');p.add_argument('--texts',nargs='*')
+    p.add_argument('files',nargs='*'); p.add_argument('--machine',default='Local test');p.add_argument('--alarm');p.add_argument('--detail',action='store_true');p.add_argument('--signal');p.add_argument('--hmi');p.add_argument('--picture');p.add_argument('--history-blocks',default='');p.add_argument('--json');p.add_argument('--db');p.add_argument('--schematic');p.add_argument('--texts',nargs='*');p.add_argument('--classic',action='store_true',help='Open the classic Tkinter desktop window')
     a=p.parse_args()
     if not a.files:
         if os.environ.pop('BARROS_NEW_BUILD','') and os.environ.get('BARROS_USER_DATA'):
             try:user_comments.take_shipped()
             except (OSError,ValueError):pass      # the window reports an unreadable file when a machine opens
-        gui()
+        if not a.classic and (Path(__file__).with_name('www')/'index.html').is_file():
+            import desktop_web
+            desktop_web.run()
+        else:
+            gui()
     else:
         d=compile_project(a.files,a.machine)
         if a.hmi:d=add_hmi_csv(d,a.hmi)
