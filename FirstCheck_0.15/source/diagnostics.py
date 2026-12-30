@@ -1294,6 +1294,8 @@ def run_window(sector,resume=None):
     theme.prepare_summary(output,open_page,open_manual)
     root.bind('<Control-f>',lambda _:(main.select(alarm_page),search_entry.focus_set(),search_entry.select_range(0,'end')))
     root.bind('<Control-F>',lambda _:(main.select(all_page),all_entry.focus_set(),all_entry.select_range(0,'end')))
+    import parameter_view
+    parameter_view.add_tab(main,open_manual)
     parts_view.add_tab(root,main,machines,lambda:data['machine'] if data and data.get('prebuilt') else '',sector.parts,'Build_Parts.cmd' if sector is sectors.SECTORS[0] else build)
     def first_sash():
         if body.winfo_width()>200:body.sashpos(0,int(body.winfo_width()*.32))

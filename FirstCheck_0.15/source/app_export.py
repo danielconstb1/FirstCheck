@@ -125,10 +125,17 @@ def export_manuals(out, path=None, controllers=None):
         written.append((ctrl, len(rows), p.stat().st_size))
     return written
 
+def export_parameters(out, manuals_path=None):
+    parameters = Path(manuals_path or manuals_db.DB_PATH).with_name('fanuc_parameters.json')
+    if parameters.is_file():
+        (Path(out) / 'parameters.js').write_bytes(b'BARROS.parameters(' + parameters.read_bytes() + b');')
+
+
 def export_all(out, manuals_path=None):
     """Every sector that has a database, and the list of machines the app starts with."""
     rows, index, built, there = [], [], '', sectors.available()
     for s in there: r, i, b = export(out, s.db, sector=s.name); rows += r; index += i; built = max(built, b)
+    export_parameters(out, manuals_path)
     used_ctrls = {m['controller'] for m in index if m.get('controller')}
     if used_ctrls: export_manuals(out, path=manuals_path, controllers=used_ctrls)
     (Path(out) / 'machines.js').write_text('BARROS.machines(' + json.dumps({'built': built, 'sectors': [{'id': s.name, 'title': s.title} for s in there], 'list': index}, ensure_ascii=False) + ');', encoding='utf-8')

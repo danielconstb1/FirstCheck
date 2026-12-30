@@ -165,7 +165,15 @@ def list_manuals(controller=None, path=DB_PATH):
                 rows = db.execute(f"SELECT {','.join(cols)} FROM manuals WHERE controller=? ORDER BY id", (controller,)).fetchall()
             else:
                 rows = db.execute(f"SELECT {','.join(cols)} FROM manuals ORDER BY controller, id").fetchall()
-        return [dict(zip(cols, r)) for r in rows]
+        result = [dict(zip(cols, r)) for r in rows]
+        if p.with_name('fanuc_parameters.json').exists():
+            for ctrl, name, pages in [('fanuc_31ia','B-63950EN_04_02',682), ('fanuc_31ib','B-64490EN_08',1022)]:
+                mid = name.split('_')[0]
+                if (not controller or controller == ctrl) and not any(m['id']==mid for m in result):
+                    result.append(dict(id=mid, controller=ctrl, title='CNC Parameter Manual '+mid,
+                                       filename=name+'.pdf', rel_path='Fanuc/'+name+'.pdf',
+                                       source_path='', pages=pages, built_at=''))
+        return result
     except sqlite3.Error:
         return []
 
@@ -178,7 +186,9 @@ def manual_by_id(manual_id, path=DB_PATH):
     try:
         with _open(p) as db:
             row = db.execute(f"SELECT {','.join(cols)} FROM manuals WHERE id=?", (manual_id,)).fetchone()
-        return dict(zip(cols, row)) if row else None
+        if row:
+            return dict(zip(cols, row))
+        return next((m for m in list_manuals(path=p) if m['id']==manual_id), None)
     except sqlite3.Error:
         return None
 

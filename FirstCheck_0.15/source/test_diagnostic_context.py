@@ -44,6 +44,11 @@ class DiagnosticContextTests(unittest.TestCase):
         self.assertFalse(machine_checks(data, dict(row, address='R6454.6')))
         self.assertFalse(machine_checks(data, dict(row, number='700200')))
 
+        indirect = dict(number='702309', address='R6509.1', message='Test NcPrEr10')
+        self.assertIn('86630', machine_checks(data, indirect)[0])
+        self.assertFalse(machine_checks(data, dict(indirect, address='R6509.2')))
+        self.assertFalse(machine_checks(data, dict(indirect, message='Other')))
+
     def test_page_boundary_and_mismatched_neighbor(self):
         from manuals_db import _alarm_row
         fields = ['manual_id', 'cause', 'remedy']

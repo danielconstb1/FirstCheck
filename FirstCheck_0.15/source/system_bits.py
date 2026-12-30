@@ -133,6 +133,10 @@ class StatusIndex:
     def byte_used(self,byte):
         return any((r['file'],r['line']) not in self.zero_clears for r in self.refs[byte])
     def status(self,row):
+        if self.data.get('machine') == 'SV39021':
+            from op20_checks import indirect_check
+            if indirect_check(self.data, row):
+                return 'Unverified'
         a=row['address']
         if row.get('nc'):return 'Direct'      # raised by a line of an NC program
         if row.get('picture_row') and a:

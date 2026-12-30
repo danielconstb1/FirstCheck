@@ -409,11 +409,56 @@ _DRAWING = {
 }
 
 
+_NC_CONTEXT = {
+    1: 'Check the portal clearance indication at the interrupted block.',
+    2: 'Compare the repeated measurement results and the approved tolerance.',
+    3: 'Compare R239 with the recorded operator panel value.',
+    4: 'Check the concentricity result against the part specification.',
+    5: 'Identify the measurement set and expected trigger point.',
+    10: 'Check the tool ID and breakage detection result before use.',
+    11: 'Review the breakage monitor diagnostic and measurement status.',
+    12: 'Identify the missing or ambiguous tool measurement result.',
+    13: 'Check the tool ID and tool inspection result before use.',
+    14: 'Read the tool inspection system diagnostic.',
+    15: 'Compare recorded tool position with the measurement range.',
+    50: 'Check the tool unloading step and tool identity.',
+    51: 'Check the loading request and assigned tool pocket.',
+    52: 'Identify the interrupted tool changer step and last confirmed state.',
+    53: 'Compare stroke and pickup indications at the interrupted step.',
+    54: 'Check pickup position feedback at the tool change step.',
+    55: 'Check stroke position and pickup inhibit indications.',
+}
+
+
+def indirect_check(data, row):
+    if data.get('machine') != 'SV39021' or not _reviewed_program(data):
+        return ''
+    address = row.get('address', '')
+    for base, first, line in ((6508, 1, 86630), (897, 50, 86674)):
+        byte, _, bit = address.partition('.')
+        if byte not in (f'R{base}', f'R{base+1}') or bit not in tuple('01234567'):
+            continue
+        index = first + 8 * (int(byte[1:]) - base) + int(bit)
+        if not row.get('message', '').rstrip().endswith(f'NcPrEr{index}'):
+            continue
+        return (f'Possible indirect NC message NcPrEr{index}. Check the active NC block and '
+                f'vNcDiagnose at FA0063_BinaryToBit (SV39021_PMC1.txt:{line}, base R{base}). '
+                'The function block mapping is unverified. ' + _NC_CONTEXT.get(index, '')).strip()
+    return ''
+
+
+def _reviewed_program(data):
+    return any(f.get('sha256') == '16a658b48e71f2c0207d658dc03848351be82a8a0aaef413121f52e7b0ff7d29'
+               for f in data.get('files', []))
+
+
 def machine_checks(data, row):
     if data.get('machine') != 'SV39021':
         return []
-    if not any(f.get('sha256') == '16a658b48e71f2c0207d658dc03848351be82a8a0aaef413121f52e7b0ff7d29'
-               for f in data.get('files', [])):
+    indirect = indirect_check(data, row)
+    if indirect:
+        return [indirect]
+    if not _reviewed_program(data):
         return []
     code = str(row.get('number', ''))
     entry = _NOTES.get(code)

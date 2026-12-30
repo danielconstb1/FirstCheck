@@ -87,7 +87,7 @@ class BuildTests(unittest.TestCase):
             two = [sectors.Sector(n, n + ' machines', Path(t) / f'{n}.sqlite3', Path(t) / f'{n}_parts.sqlite3', '') for n in ('CH2', 'CH3')]
             for s, m in zip(two, ('SV1', 'SV2')): machine_db.write_db(row(m), s.db)
             none = Path(t) / 'none.json'; run = app_export.export
-            with patch('sectors.available', return_value=two), patch('app_export.export', lambda out, db, sector: run(out, db, none, none, 1, sector)): self.assertEqual(len(app_export.export_all(Path(t) / 'out')), 2)
+            with patch('sectors.available', return_value=two), patch('app_export.export', lambda out, db, sector: run(out, db, none, none, 1, sector)): self.assertEqual(len(app_export.export_all(Path(t) / 'out', manuals_path=none)), 2)
             names = {p.name for p in (Path(t) / 'out').iterdir()}; text = (Path(t) / 'out/machines.js').read_text('utf-8')
         self.assertEqual(names, {'machines.js', 'index_CH2.js', 'index_CH3.js', 'parts_CH2.js', 'parts_CH3.js', 'SV1.js', 'SV2.js'}); self.assertIn('"sector": "CH3"', text); self.assertIn('"title": "CH2 machines"', text)
 

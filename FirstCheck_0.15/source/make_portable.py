@@ -54,6 +54,8 @@ def build(root, code=Path(__file__).resolve().parent, python=Path(sys.base_prefi
         if parts.exists(): shutil.copy2(parts, app / 'data' / parts.name)
     stock = Path(db).with_name(maximo_link.NAME)
     if stock.exists(): shutil.copy2(stock, app / 'data' / stock.name)
+    parameters = Path(db).with_name('fanuc_parameters.json')
+    if parameters.exists(): shutil.copy2(parameters, app / 'data' / parameters.name)
     manuals_file = Path(db).with_name(manuals_db.NAME)
     if manuals_file.exists(): shutil.copy2(manuals_file, app / 'data' / manuals_file.name)
     comments = app / 'data' / user_comments.PATH.name
