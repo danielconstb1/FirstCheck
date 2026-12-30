@@ -99,7 +99,8 @@ def clean_text(text, max_len=600):
     if not text:
         return ''
     s = text.replace('\u00ad', '').replace('\u2010\n', '').replace('-\n', '')
-    s = re.sub(r'©\s*MyFANUC\b.*', '', s)
+    s = re.sub(r'©\s*MyFANUC\b[^\n]*', '', s)
+    s = re.sub(r'\b[A-Za-z0-9+/]{32,}={0,2}\b', '', s)
     s = re.sub(r'\s+', ' ', s).strip()
     if max_len and len(s) > max_len:
         cut = s[:max_len]
@@ -467,7 +468,7 @@ def parse_fanuc_troubleshooting_pages(pages_text):
             if low in ('countermeasures', 'countermeasure', 'check items', 'action', 'actions', 'remedy'):
                 section = 'remedy'
                 continue
-            if low in ('causes and countermeasures', 'cause and countermeasure'):
+            if low in ('causes and countermeasures', 'cause and countermeasure', 'causes'):
                 section = 'both'
                 continue
             if low.startswith('related parameter') or low.startswith('- example of connection'):
@@ -492,12 +493,19 @@ def parse_fanuc_troubleshooting_pages(pages_text):
 
 
 def parse_fanuc_amp_troubleshooting_pages(pages_text, controllers, manual_id):
-    """Parse FANUC B-65515EN Part II Section 4 (Troubleshooting and Action) -> list of alarm_refs tuples."""
+    """Parse FANUC B-65515EN Part II Section 4 (4.1/4.2/4.4 + 4.3 Servo Software & Notes 1-5) -> list of alarm_refs tuples."""
     hdr_re = re.compile(r'^4\.\d+\.\d+\s+(.+?)\(((?:(?:SV|SP)\d{4}(?:\s*,\s*)?)+)\)', re.I)
+    s43_row_re = re.compile(r'^((?:SV|DS)\d{4})\s+(.*)$')
+    note_hdr_re = re.compile(r'^Note\s+(\d+)\s*:\s*(.*)$', re.I)
     entries = []
     seen = set()
     cur = None
     mode = 'skip'
+    in_43 = False
+    s43_rows = []
+    s43_cur = None
+    notes = {}
+    cur_note = None
 
     def flush():
         nonlocal cur
@@ -506,6 +514,8 @@ def parse_fanuc_amp_troubleshooting_pages(pages_text, controllers, manual_id):
         title = clean_text(cur['title'], 140)
         cause = clean_text(' '.join(cur['meaning']), 450)
         remedy = clean_text(' '.join(cur['action']), 600)
+        if not remedy and cause:
+            cause, remedy = _split_fanuc_cause_remedy(cause)
         if cause or remedy:
             for code in cur['codes']:
                 cat = code[:2]
@@ -517,6 +527,33 @@ def parse_fanuc_amp_troubleshooting_pages(pages_text, controllers, manual_id):
                         entries.append((ctrl, code, code_num, cat, title, cause, remedy, manual_id, cur['page']))
         cur = None
 
+    def flush_43():
+        nonlocal s43_cur, cur_note
+        if s43_cur:
+            s43_rows.append(s43_cur)
+            s43_cur = None
+        for item in s43_rows:
+            code = item['code']
+            cat = code[:2]
+            code_num = str(int(code[2:]))
+            raw_body = clean_text(' '.join(item['lines']), 600)
+            note_refs = re.findall(r'See\s+Note\s+(\d+)', raw_body, re.I)
+            raw_body = re.sub(r'→?\s*See\s+Note\s+\d+\.?', '', raw_body, flags=re.I).strip()
+            cause, rem = _split_fanuc_cause_remedy(raw_body)
+            note_texts = [clean_text(' '.join(notes[n]), 480) for n in note_refs if n in notes]
+            if note_texts:
+                rem = clean_text(' '.join([x for x in (rem, *note_texts) if x]), 600)
+            if not cause and not rem:
+                continue
+            for ctrl in controllers:
+                k = (ctrl, code)
+                if k not in seen:
+                    seen.add(k)
+                    entries.append((ctrl, code, code_num, cat, item['title'], cause, rem, manual_id, item['page']))
+        s43_rows.clear()
+        notes.clear()
+        cur_note = None
+
     for page_no, text in pages_text:
         if not text:
             continue
@@ -526,6 +563,42 @@ def parse_fanuc_amp_troubleshooting_pages(pages_text, controllers, manual_id):
                 continue
             if s.startswith(('B-65515EN', '4. TROUBLESHOOTING', 'AND ACTION', 'TROUBLESHOOTING', 'FOR THE αi-B', '© MyFANUC')):
                 continue
+            if re.fullmatch(r'[A-Za-z0-9+/]{32,}={0,2}', s):
+                continue
+
+            if re.match(r'^4\.3\s+SERVO SOFTWARE', s, re.I):
+                flush()
+                in_43 = True
+                continue
+            if in_43:
+                if re.match(r'^4\.4\s+', s):
+                    flush_43()
+                    in_43 = False
+                    continue
+                nm = note_hdr_re.match(s)
+                if nm:
+                    if s43_cur:
+                        s43_rows.append(s43_cur)
+                        s43_cur = None
+                    cur_note = nm.group(1)
+                    notes.setdefault(cur_note, [])
+                    if nm.group(2).strip():
+                        notes[cur_note].append(nm.group(2).strip())
+                    continue
+                if cur_note is not None:
+                    notes[cur_note].append(s)
+                    continue
+                if s.startswith('No. Message Description') or s.startswith('The following table lists alarms'):
+                    continue
+                rm = s43_row_re.match(s)
+                if rm:
+                    if s43_cur:
+                        s43_rows.append(s43_cur)
+                    s43_cur = {'code': rm.group(1).upper(), 'title': rm.group(2).strip(), 'lines': [], 'page': page_no}
+                elif s43_cur is not None:
+                    s43_cur['lines'].append(s)
+                continue
+
             m = hdr_re.match(s)
             if m:
                 flush()
@@ -541,6 +614,8 @@ def parse_fanuc_amp_troubleshooting_pages(pages_text, controllers, manual_id):
             if re.match(r'^\(2\)\s*(?:Cause and troubleshooting|Action|Remedy|Troubleshooting)', s, re.I):
                 mode = 'action'
                 continue
+            if mode == 'meaning' and (re.match(r'^\(a\)\s', s) or re.match(r'^\(1\)\s+If\s+this\s+alarm', s, re.I)):
+                mode = 'action'
             if re.match(r'^4\.\d+\s+[A-Z]', s):
                 flush()
                 continue
@@ -548,6 +623,8 @@ def parse_fanuc_amp_troubleshooting_pages(pages_text, controllers, manual_id):
                 cur['meaning'].append(s)
             elif mode == 'action':
                 cur['action'].append(s)
+    if in_43:
+        flush_43()
     flush()
     return entries
 

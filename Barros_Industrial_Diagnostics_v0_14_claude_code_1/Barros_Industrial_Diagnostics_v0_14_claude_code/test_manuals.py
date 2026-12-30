@@ -96,11 +96,31 @@ The internal cooling fan in the servo amplifier has stopped.
 (a) Check whether there is any foreign material in the fan.
 (b) Replace the fan motor.
 © MyFANUC ABC123456789
+7169FW2AxJCpYQRD/B/K0ZkjL12UhQvaMrXQPWupGb7DYZIwC+2wd68VWEg==
+4.3 SERVO SOFTWARE
+No. Message Description
+SV0436 Software thermal error (OVC)
+The digital servo control software detected OVC.
+→ See Note 2.
+DS0306 APC alarm: Battery voltage 0
+Battery voltage dropped. Replace the battery with the machine turned on.
+→ See Note 5.
+Note 2: OVC alarm-related
+Check parameters 2062-2065 and diagnosis No. 750.
+Note 5: Battery-related
+Check the connection and voltage of battery.
+4.4 SPINDLE AMPLIFIER
 """
         rows = mi.parse_fanuc_amp_troubleshooting_pages([(115, amp)], ('fanuc_31ia', 'fanuc_31ib'), 'B-65515EN')
-        self.assertEqual(len(rows), 2)
-        self.assertIn('Replace the fan motor', rows[0][6])
-        self.assertNotIn('MyFANUC', rows[0][6])
+        by_key = {(r[0], r[1]): r for r in rows}
+        self.assertIn(('fanuc_31ib', 'SV0444'), by_key)
+        self.assertIn('Replace the fan motor', by_key[('fanuc_31ib', 'SV0444')][6])
+        self.assertNotIn('MyFANUC', by_key[('fanuc_31ib', 'SV0444')][6])
+        self.assertNotIn('7169FW2Ax', by_key[('fanuc_31ib', 'SV0444')][6])
+        self.assertIn(('fanuc_31ib', 'SV0436'), by_key)
+        self.assertIn('2062-2065', by_key[('fanuc_31ib', 'SV0436')][6])
+        self.assertIn(('fanuc_31ia', 'DS0306'), by_key)
+        self.assertIn('voltage of battery', by_key[('fanuc_31ia', 'DS0306')][6])
 
     def test_fanuc_signal_parser(self):
         self.assertEqual(mi.expand_fanuc_addresses('G008#4'), ['G8.4'])
