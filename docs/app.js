@@ -75,7 +75,7 @@ var BARROS = (function () {
   function menu(on) {      // the four places of the sector; none = hidden
     var base = '#/' + sector; el('menu').hidden = !on; document.body.className = on ? '' : 'wide';
     el('menu').innerHTML = !on ? '' : [['search', 'Alarms and machines', base], ['fav', 'Favorites', base + '/fav'], ['recent', 'Recent', base + '/recent'], ['parts', 'Spare parts', base + '/parts']].map(function (x) {
-      return '<button data-tab="' + x[2] + '" aria-label="' + x[1] + '"' + (x[0] === on ? ' class="on" aria-current="page"' : '') + '>' + ICON[x[0]] + '<span>' + ({search:'Alarms',fav:'Favorites',recent:'Recent',parts:'Parts'})[x[0]] + '</span></button>'; }).join('');
+      return '<button data-tab="' + x[2] + '" aria-label="' + x[1] + '"' + (x[0] === on ? ' class="on" aria-current="page"' : '') + '>' + ICON[x[0]] + '<span>' + ({search:'Search',fav:'Favorites',recent:'Recent',parts:'Parts'})[x[0]] + '</span></button>'; }).join('');
   }
   function find(hint) { return '<label class="find">' + ICON.search + '<input type="search" id="q" autocomplete="off" aria-label="' + hint + '" placeholder="' + hint + '"></label>'; }
   function tabs(list) {
@@ -93,6 +93,7 @@ var BARROS = (function () {
   function found(text) {      // the same alarm of several machines is one row
     var words = text.split(/\s+/), groups = {}, list = [], count = 0, why = [], here = own();
     index.alarms.forEach(function (a) {
+      if (!includesMachine(here[a[0]])) return;
       if (a[5] && a[1].toLowerCase() !== text && a[2].toLowerCase() !== text) return;      // no known link: only for its exact number
       if (!a.words) a.words = a.slice(1, 5).join(' ').toLowerCase();
       if (!words.every(function (w) { return a.words.indexOf(w) >= 0; })) return;
@@ -103,31 +104,56 @@ var BARROS = (function () {
     function exact(g) { return g.n.toLowerCase() === text || g.a.toLowerCase() === text ? 0 : 1; }
     list.sort(function (x, y) { return exact(x) - exact(y) || (x.n < y.n ? -1 : x.n > y.n ? 1 : 0); });
     Object.keys(index.hidden).forEach(function (r) {
-      var m = index.hidden[r][text] || index.hidden[r][text.toUpperCase()]; if (m) why.push(text + ' ' + r + ': ' + m.map(function (i) { return (here[i].name + ' ' + here[i].id).trim(); }).join(', '));
+      var m = index.hidden[r][text] || index.hidden[r][text.toUpperCase()];
+      if (m) m = m.filter(function(i){ return includesMachine(here[i]); });
+      if (m && m.length) why.push(text + ' ' + r + ': ' + m.map(function (i) { return (here[i].name + ' ' + here[i].id).trim(); }).join(', '));
     });
     view.innerHTML = why.map(function (w) { return '<p class="alert">' + esc(w) + '</p>'; }).join('') + '<p class="count">' + count + ' alarms in the machines of ' + sector + '</p>';
     return more(list, function (g) {
       return '<div class="row"><small><b>' + esc(g.n || g.a) + '</b></small><div>' + esc(g.t) + '</div><div class="chips">' + g.on.map(function (a) { var m = here[a[0]]; return '<button data-go="#/' + m.id + '/b/' + enc(a[2]) + '">' + esc((m.name + ' ' + m.id).trim()) + '</button>'; }).join('') + '</div></div>';
     }, 'No alarm found.');
   }
+  var filters = Object.create(null);
+  function portal(m) { return m.kind === 'GSA' || /^portal/i.test(m.name); }
+  function includesMachine(m) {
+    var f = filters[sector];
+    return !f || (f === 'portal' ? portal(m) : f === 'machine' ? !portal(m) : f === 'kind:' + m.kind);
+  }
+  function machineCard(m) {
+    return '<button class="card machine" data-go="#/' + esc(m.id) + '/alarms"><span><b>' +
+      esc(m.name || m.id) + '</b>' + esc([m.id, m.kind].filter(Boolean).join(' · ')) +
+      '</span><span>' + m.alarms + ' alarms</span></button>';
+  }
   function home(tab) {
-    var key = sector + 'home' + (tab || ''); header(tab === 'fav' ? 'Favorites' : tab === 'recent' ? 'Recent' : sector, 'Read-only, data of ' + built, sectors.length > 1); up = '#/'; menu(tab || 'search'); el('look').hidden = false;
-    tabs(null); tools('<div class="sectors">' + sectors.map(function(x){return '<button class="'+(sector===x.id?'on':'')+'" data-go="#/'+x.id+(tab?'/'+tab:'')+'">'+esc(x.id)+'</button>';}).join('') + '</div>' + find(tab ? 'Search this list' : 'Alarm, machine, operation or bit'));
+    var key = sector + 'home' + (tab || '');
+    header(tab === 'fav' ? 'Favorites' : tab === 'recent' ? 'Recent' : 'FirstCheck', sector + ' · Read-only, data of ' + built, sectors.length > 1);
+    up = '#/'; menu(tab || 'search'); el('look').hidden = false;
+    var kinds = Array.from(new Set(own().map(function(m){ return m.kind; }).filter(Boolean))).sort();
+    var choices = [['', 'All'], ['machine', 'Machines'], ['portal', 'Portals']].concat(
+      kinds.map(function(k){ return ['kind:' + k, k]; }));
+    tabs(null);
+    tools(find(tab ? 'Search this list' : 'Alarm, machine, operation or bit') +
+      '<div class="scope"><div class="sectors">' + sectors.map(function(x){
+        return '<button class="'+(sector===x.id?'on':'')+'" data-go="#/'+x.id+(tab?'/'+tab:'')+'">'+esc(x.id)+'</button>';
+      }).join('') + '</div>' + (tab ? '' : '<select id="scope" aria-label="Machine type or manufacturer">' +
+        choices.map(function(pair){return '<option value="' + esc(pair[0]) + '"' +
+          (filters[sector] === pair[0] ? ' selected' : '') + '>' + esc(pair[1]) + '</option>';}).join('') + '</select>') + '</div>');
     var q = el('q'), mine = sector; q.value = search[key] || '';
+    if (!tab) el('scope').onchange = function(){ filters[mine] = this.value; fill(); view.scrollTop = 0; };
     function fill() {
       var t = q.value.trim().toLowerCase(); search[key] = q.value; view.onscroll = null; view.innerHTML = '';
       if (tab) { saved(tab,t); return function(y){view.scrollTop=y;}; }
       if (t && !index) { view.innerHTML = '<p class="count">Loading...</p>'; return function () { }; }
       if (t && index) {
         var restore = found(t);
-        var matches = own().filter(function(x){return t.split(/\s+/).every(function(w){return [x.name,x.id,x.kind].join(' ').toLowerCase().includes(w);});});
+        var matches = own().filter(includesMachine).filter(function(x){return t.split(/\s+/).every(function(w){return [x.name,x.id,x.kind].join(' ').toLowerCase().includes(w);});});
         if (matches.length) {
-          view.insertAdjacentHTML('afterbegin','<div class="grid">'+matches.map(function(x){return '<button class="card" data-go="#/'+x.id+'/alarms"><b>'+esc(x.name||x.id)+'</b><span>'+esc(x.id)+' · '+x.alarms+' alarms</span></button>';}).join('')+'</div>');
+          view.insertAdjacentHTML('afterbegin','<div class="grid">'+matches.map(machineCard).join('')+'</div>');
           if (!view.querySelector('.row')) view.querySelectorAll('.count').forEach(function(n){n.remove();});
         }
         return restore;
       }
-      if (tab) saved(tab); else machineList();
+      machineList();
       return function (y) { view.scrollTop = y; };
     }
     fill()(scroll[location.hash] || 0); q.oninput = function () { fill(); view.scrollTop = 0; };
@@ -139,8 +165,11 @@ var BARROS = (function () {
       '<p class="count">' + (t ? 'No matches in this list.' : tab === 'fav' ? 'No favorites yet. Open an alarm and tap the star.' : 'No alarms opened yet.') + '</p>';
   }
   function machineList() {
-    function group(name, list) { return '<h2>' + name + '</h2><div class="grid">' + list.map(function (m) { return '<button class="card" data-go="#/' + m.id + '/alarms"><b>' + esc(m.name || m.id) + '</b><span>' + esc(m.id) + '<br>' + m.alarms + ' alarms' + (/^(GSA|MAG|GROB)$/.test(m.kind) ? '' : '<br>' + esc(m.kind.charAt(0) + m.kind.slice(1).toLowerCase())) + '</span></button>'; }).join('') + '</div>'; }
-    var list = own();
+    function group(name, list) {
+      return '<h2>' + name + ' · ' + list.length + '</h2><div class="grid">' + list.map(machineCard).join('') + '</div>';
+    }
+    var list = own().filter(includesMachine);
+    if (!list.length) { view.innerHTML = '<p class="count">No machines match this filter.</p>'; return; }
     view.innerHTML = [['Portals (GSA)', /^GSA$/], ['Machines (MAG)', /^MAG$/], ['Machines and portals (GROB)', /^GROB$/], [sector === 'CH2' ? 'Siemens machines' : 'Other machines', /^(?!(GSA|MAG|GROB)$)/]].map(function (g) {
       var found = list.filter(function (m) { return g[1].test(m.kind); }); return found.length ? group(g[0], found) : '';
     }).join('');

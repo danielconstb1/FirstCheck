@@ -3,7 +3,7 @@ import json, os, re
 
 FONT, NUM = 'Segoe UI', 'Bahnschrift'      # NUM: big numbers and codes
 COLORS = (('Blue', '#4db8ff', '#0b5c94'), ('Yellow', '#ffd000', '#6e5700'), ('Green', '#35e0a1', '#00663f'), ('Orange', '#ff8a3d', '#964200'), ('Violet', '#b69cff', '#5a3fb0'))      # name, color, the same as text on a light page
-MODES = {'Dark': dict(PAGE='#000000', NAVY='#10151d', NAVY_LIGHT='#1a212c', SURFACE='#10151d', LINE='#2c3644', ZEBRA='#151b25', INK='#ffffff', MUTED='#c3cad6', RED='#ffc04d', TAG='#f3f5f7', TAGINK='#0b1016', OFF='#7d8998', BUTTON='#1f2835', BAR='#3a4657'),
+MODES = {'Dark': dict(PAGE='#000000', NAVY='#10151d', NAVY_LIGHT='#1a212c', SURFACE='#121924', LINE='#2c3644', ZEBRA='#151b25', INK='#ffffff', MUTED='#c3cad6', RED='#ffc04d', TAG='#f3f5f7', TAGINK='#0b1016', OFF='#7d8998', BUTTON='#1f2835', BAR='#3a4657'),
          'Light': dict(PAGE='#e6ebf1', NAVY='#ffffff', NAVY_LIGHT='#e6ebf1', SURFACE='#ffffff', LINE='#c9d2dd', ZEBRA='#f3f6f9', INK='#0c131c', MUTED='#48566a', RED='#8a5200', TAG='#0c131c', TAGINK='#ffffff', OFF='#8793a1', BUTTON='#d3dbe4', BAR='#b4c0cd')}
 ON = '#00131f'      # text on the accent color
 # the ladder is drawn in ink for paper and PDF; on the dark window the same marks are light
@@ -61,7 +61,7 @@ def apply(root):
     st.map('On.Small.TButton', background=[('active', ACCENT)], foreground=[('active', ON)], lightcolor=[('active', ACCENT)], darkcolor=[('active', ACCENT)])
     st.configure('TCheckbutton', indicatorbackground=SURFACE, indicatorforeground=ON, padding=4); st.map('TCheckbutton', background=[('active', PAGE)], indicatorbackground=[('selected', ACCENT), ('active', SELECT)])
     st.configure('TPanedwindow', background=PAGE); st.configure('Sash', background=PAGE, bordercolor=PAGE, lightcolor=PAGE, sashthickness=8, gripcount=0)
-    st.configure('TEntry', fieldbackground=SURFACE, foreground=INK, bordercolor=LINE, lightcolor=SURFACE, padding=8)
+    st.configure('TEntry', fieldbackground=SURFACE, foreground=INK, bordercolor=LINK, lightcolor=SURFACE, padding=10)
     st.map('TEntry', bordercolor=[('focus', ACCENT)], lightcolor=[('focus', ACCENT)])
     st.configure('TCombobox', fieldbackground=SURFACE, background=SURFACE, foreground=INK, bordercolor=LINE, lightcolor=SURFACE, darkcolor=SURFACE, arrowcolor=MUTED, padding=6)
     st.map('TCombobox', fieldbackground=[('readonly', SURFACE)], background=[('active', SELECT)], selectbackground=[('readonly', SURFACE)], selectforeground=[('readonly', INK)], bordercolor=[('focus', ACCENT)])
@@ -72,7 +72,7 @@ def apply(root):
     st.configure('TNotebook', background=PAGE, bordercolor=PAGE, lightcolor=PAGE, darkcolor=PAGE, tabmargins=(0, 0, 0, 8))
     st.configure('TNotebook.Tab', background=PAGE, foreground=MUTED, padding=(16, 8), font=(FONT, 11), bordercolor=PAGE, lightcolor=PAGE, darkcolor=PAGE)
     st.map('TNotebook.Tab', background=[('selected', ACCENT), ('active', SELECT)], foreground=[('selected', ON), ('active', INK)], font=[('selected', (FONT, 11, 'bold'))], padding=[('selected', (16, 8))], lightcolor=[('selected', ACCENT)], bordercolor=[('selected', ACCENT)], expand=[('selected', (0, 0, 0, 0))])
-    st.configure('Treeview', background=SURFACE, fieldbackground=SURFACE, foreground=INK, rowheight=32, font=(FONT, 10), bordercolor=LINE, lightcolor=SURFACE, darkcolor=SURFACE)
+    st.configure('Treeview', background=SURFACE, fieldbackground=SURFACE, foreground=INK, rowheight=40, font=(FONT, 11), bordercolor=LINE, lightcolor=SURFACE, darkcolor=SURFACE)
     st.map('Treeview', background=[('selected', ACCENT)], foreground=[('selected', ON)])
     st.configure('Treeview.Heading', background=NAVY_LIGHT, foreground=MUTED, font=(FONT, 10), padding=(8, 8), relief='flat', bordercolor=LINE, lightcolor=NAVY_LIGHT, darkcolor=NAVY_LIGHT)
     st.map('Treeview.Heading', background=[('active', NAVY_LIGHT)])
@@ -100,8 +100,13 @@ def shelf(parent, room, place):
 def prepare_summary(widget, open_page, open_manual=None):
     """Tags of the summary. A click on 'PDF page N' opens that page of the drawing; 'Manual [ID] page N' opens the manual."""
     widget.configure(font=(FONT, 11), background=SURFACE, foreground=INK, relief='flat', borderwidth=0, padx=16, pady=8, spacing1=2, spacing3=2, cursor='arrow')
-    widget.tag_configure('head', font=(FONT, 13, 'bold'), foreground=INK, spacing1=4, spacing3=4)
-    widget.tag_configure('title', font=(FONT, 13, 'bold')); widget.tag_configure('device', font=(NUM, 13, 'bold'))
+    widget.tag_configure('head', font=(FONT, 13, 'bold'), foreground=LINK, spacing1=16, spacing3=8)
+    widget.tag_configure('title', font=(FONT, 13, 'bold')); widget.tag_configure('device', font=(NUM, 15, 'bold'), foreground=LINK)
+    widget.tag_configure('check', background=ZEBRA, spacing1=10, spacing3=10, lmargin2=44)
+    widget.tag_configure('mark', foreground=LINK, font=(NUM, 15, 'bold'))
+    widget.tag_configure('marked', background=SELECT)
+    widget.tag_bind('mark', '<Enter>', lambda _: widget.configure(cursor='hand2'))
+    widget.tag_bind('mark', '<Leave>', lambda _: widget.configure(cursor='arrow'))
     widget.tag_configure('wrap', lmargin2=44); widget.tag_configure('quiet', foreground=MUTED, font=(FONT, 9))
     widget.tag_configure('maximo', lmargin1=26, lmargin2=26, spacing1=4, spacing3=8); widget.tag_configure('shelf', background=TAG, foreground=TAGINK, font=(NUM, 13, 'bold'))
     widget.tag_configure('page', foreground=LINK, underline=True)
@@ -134,11 +139,39 @@ def summary_tags(text):
                 size = len(re.sub(r' \(the drawing .*', '', place)); out += [(n, a, a + size, 'shelf')] if ', ' in place else []; a += len(place) + 3
             continue
         elif line.startswith('  '): out.append((n, 0, len(line), 'wrap'))
+        if line.startswith('  [ ] '):
+            out.extend([(n, 0, len(line), 'check'), (n, 2, 5, 'mark')])
         m = re.match(r'  \[ \] ([^|]+)\|', line) or re.match(r'  (\S+) ', line)
         if m: out.append((n, m.start(1), m.end(1), 'device'))
         out += [(n, m.start(), m.end(), 'page') for m in re.finditer(r'PDF page \d+', line)]
         out += [(n, m.start(), m.end(), 'manual') for m in re.finditer(r'Manual \[[^\]]+\] page \d+', line)]
     return out
 
-def style_summary(widget, text):
+def style_summary(widget, text, reviewed=None, machine=''):
+    if reviewed is None:
+        reviewed = set()
+    lines = text.split('\n')
+
+    def paint(n):
+        active = (machine, text, n) in reviewed
+        widget.replace(f'{n}.2', f'{n}.5', '[x]' if active else '[ ]', ('check', 'mark'))
+        if active:
+            widget.tag_add('marked', f'{n}.0', f'{n}.end')
+        else:
+            widget.tag_remove('marked', f'{n}.0', f'{n}.end')
+
+    def toggle(event):
+        n = int(widget.index(f'@{event.x},{event.y}').split('.')[0])
+        reviewed.symmetric_difference_update({(machine, text, n)})
+        widget.configure(state='normal')
+        try:
+            paint(n)
+        finally:
+            widget.configure(state='disabled')
+        return 'break'
+
+    widget.tag_bind('mark', '<Button-1>', toggle)
+    for n, line in enumerate(lines, 1):
+        if line.startswith('  [ ] ') and (machine, text, n) in reviewed:
+            paint(n)
     for n, a, b, tag in summary_tags(text): widget.tag_add(tag, f'{n}.{a}', f'{n}.{b}')

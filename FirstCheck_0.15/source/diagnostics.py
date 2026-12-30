@@ -914,9 +914,10 @@ def run_window(sector,resume=None):
     io_alarm_list=tk.Listbox(io_bottom,height=8,font=('Consolas',10),exportselection=False,relief='flat',highlightthickness=0,background=theme.SURFACE,foreground=theme.INK,selectbackground=theme.ACCENT,selectforeground=theme.ON,activestyle='none')
     io_rows_shown=[]; io_alarms_shown=[]
 
+    reviewed = set()
     def write_text(widget,s):
         widget.configure(state='normal');widget.delete('1.0','end');widget.insert('end',s)
-        if widget is output:theme.style_summary(output,s)
+        if widget is output:theme.style_summary(output,s,reviewed,(data or {}).get('machine',''))
         widget.configure(state='disabled')
     def show(s, preserve_tab=False):
         show_title();alarm_sub.set('')
@@ -1061,7 +1062,7 @@ def run_window(sector,resume=None):
     all_search=tk.StringVar(); all_count=tk.StringVar(value='Type an alarm number, address or text to see which machines have it.'); all_hidden=tk.StringVar(); all_index=[None]; all_rows=[]; all_wait=[None]
     all_bar=ttk.Frame(all_page,padding=(10,10,10,4)); all_bar.pack(fill='x')
     ttk.Label(all_bar,text='Search alarm in all machines',style='Muted.TLabel').pack(anchor='w')
-    all_entry=ttk.Entry(all_bar,textvariable=all_search,font=(theme.NUM,16),width=50); all_entry.pack(anchor='w',pady=(3,6))
+    all_entry=ttk.Entry(all_bar,textvariable=all_search,font=(theme.NUM,16),width=50); all_entry.pack(fill='x',pady=(6,8))
     ttk.Label(all_bar,textvariable=all_count,style='Muted.TLabel').pack(anchor='w')
     all_note=ttk.Label(all_bar,textvariable=all_hidden,style='Alert.TLabel',wraplength=1000)
     all_box=ttk.Frame(all_page,padding=(10,4,10,8)); all_box.pack(fill='both',expand=True)
