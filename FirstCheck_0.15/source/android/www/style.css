@@ -162,3 +162,20 @@ input[type=search]::placeholder{font-size:15px}
 @media(hover:hover){button.row:hover,.card:hover,.next:hover{border-color:var(--accenttext);cursor:pointer}}
 @media(min-width:960px){main,#tools,header{width:100%;max-width:1240px;margin-inline:auto}.sum{max-width:940px;margin-inline:auto}}
 @media(max-height:460px){.scope{margin-top:4px}.scope .sectors{display:flex}.scope button{min-height:34px}}
+
+/* Shop-floor Guides / Procedures */
+.guideLink{display:flex;align-items:center;gap:10px;width:100%;margin:8px 0;padding:12px 14px;border-radius:14px;background:var(--tint);border:1px solid var(--line);color:var(--ink);cursor:pointer}
+.guideLink:hover{border-color:var(--accenttext)}
+.guideLink span{flex:1;min-width:0}
+.guideLink b{display:block;color:var(--accenttext);font-size:15px;line-height:21px}
+.guideLink small{display:block;color:var(--muted);font-size:13px;line-height:19px;margin-top:2px}
+.guideLink::after{content:"\203a";font:600 24px var(--num);color:var(--accenttext);flex:none}
+.pdfTag{display:inline-block;padding:1px 7px;border-radius:8px;background:var(--tint);color:var(--accenttext);font-size:12px;font-weight:700;margin-left:6px}
+.guideBox{background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0}
+.guideBox ul{margin:4px 0 0;padding-left:20px}
+.guideBox li{margin:4px 0;overflow-wrap:anywhere}
+.guideSteps{list-style:none;margin:8px 0;padding:0;counter-reset:gstep}
+.guideSteps li{position:relative;counter-increment:gstep;background:var(--glass);border:1px solid var(--line);border-radius:14px;padding:12px 14px 12px 48px;margin:8px 0;overflow-wrap:anywhere}
+.guideSteps li::before{content:counter(gstep);position:absolute;left:12px;top:12px;width:26px;height:26px;border-radius:13px;background:var(--tint);color:var(--accenttext);font:700 14px/26px var(--num);text-align:center}
+.large .guideSteps li,.large .guideBox li,.large .guideLink b{font-size:18px;line-height:1.45}
+.large .guideLink small{font-size:15px;line-height:1.4}

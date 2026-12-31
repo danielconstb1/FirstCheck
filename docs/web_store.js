@@ -6,7 +6,7 @@ var BARROS_STORE = (function () {
   'use strict';
   var DB_NAME = 'firstcheck_offline_v1', DB_VER = 1;
   var dbPromise = null;
-  var drawingSet = new Set(), manualSet = new Set(), picUrls = Object.create(null), blobUrls = [];
+  var drawingSet = new Set(), manualSet = new Set(), procedurePdfSet = new Set(), picUrls = Object.create(null), blobUrls = [];
   var metaInfo = null, ready = false;
 
   function openDb() {
@@ -81,6 +81,7 @@ var BARROS_STORE = (function () {
   function refreshIndex() {
     drawingSet.clear();
     manualSet.clear();
+    procedurePdfSet.clear();
     revokeBlobs();
     return Promise.all([idbKeys('pdfs'), idbKeys('files'), idbGet('meta', 'info')]).then(function (res) {
       var pdfKeys = res[0], fileKeys = res[1];
@@ -88,6 +89,7 @@ var BARROS_STORE = (function () {
       pdfKeys.forEach(function (k) {
         if (k.indexOf('drawings/') === 0 && k.slice(-4) === '.pdf') drawingSet.add(k.slice(9, -4));
         else if (k.indexOf('manuals/') === 0 && k.slice(-4) === '.pdf') manualSet.add(k.slice(8, -4));
+        else if (k.indexOf('procedures/') === 0 && k.slice(-4) === '.pdf') procedurePdfSet.add(k.slice(11, -4));
       });
       var picKeys = fileKeys.filter(function (k) { return k.indexOf('data/pictures/') === 0 && k.slice(-4) === '.png'; });
       return Promise.all(picKeys.map(function (k) {
@@ -218,20 +220,20 @@ var BARROS_STORE = (function () {
     var report = onProgress || function () {};
     return parseZipCentralDirectory(file).then(function (entries) {
       var wanted = entries.filter(function (e) {
-        return e.name === 'manifest_data.json' || e.name.indexOf('data/') === 0 || e.name.indexOf('drawings/') === 0 || e.name.indexOf('manuals/') === 0;
+        return e.name === 'manifest_data.json' || e.name.indexOf('data/') === 0 || e.name.indexOf('drawings/') === 0 || e.name.indexOf('manuals/') === 0 || e.name.indexOf('procedures/') === 0;
       });
       if (!wanted.some(function (e) { return e.name === 'data/machines.js'; })) {
         throw new Error('This ZIP does not look like a FirstCheck web data package (data/machines.js missing).');
       }
       report(0, wanted.length, 'Clearing previous offline data...');
-      var parsedMeta = null, counts = { files: 0, drawings: 0, manuals: 0 };
+      var parsedMeta = null, counts = { files: 0, drawings: 0, manuals: 0, procedurePdfs: 0 };
       return idbClearAll().then(function () {
         var idx = 0;
         function next() {
           if (idx >= wanted.length) return Promise.resolve();
           var e = wanted[idx++];
           report(idx, wanted.length, e.name);
-          var isPdf = e.name.indexOf('drawings/') === 0 || e.name.indexOf('manuals/') === 0;
+          var isPdf = e.name.indexOf('drawings/') === 0 || e.name.indexOf('manuals/') === 0 || e.name.indexOf('procedures/') === 0;
           var isPng = e.name.slice(-4).toLowerCase() === '.png';
           var mime = isPdf ? 'application/pdf' : isPng ? 'image/png' : 'text/plain;charset=utf-8';
           return extractEntryBlob(file, e, mime).then(function (blob) {
@@ -242,7 +244,8 @@ var BARROS_STORE = (function () {
             }
             if (isPdf) {
               if (e.name.indexOf('drawings/') === 0) counts.drawings++;
-              else counts.manuals++;
+              else if (e.name.indexOf('manuals/') === 0) counts.manuals++;
+              else counts.procedurePdfs++;
               return idbPut('pdfs', e.name, blob);
             }
             counts.files++;
@@ -261,6 +264,7 @@ var BARROS_STORE = (function () {
           alarms: (parsedMeta && parsedMeta.alarms) || 0,
           drawings: counts.drawings,
           manuals: counts.manuals,
+          procedurePdfs: counts.procedurePdfs,
           files: counts.files,
         };
         return idbPut('meta', 'info', info).then(function () { return refreshIndex(); }).then(function () { return info; });
@@ -478,6 +482,8 @@ var BARROS_STORE = (function () {
       openDrawing: function (machine, page) { openPdf('drawings/' + machine + '.pdf', machine + ' Drawing', page || 1); },
       hasManual: function (id) { return manualSet.has(id); },
       openManual: function (id, page) { openPdf('manuals/' + id + '.pdf', 'Manual ' + id, page || 1); },
+      hasProcedurePdf: function (id) { return procedurePdfSet.has(id); },
+      openProcedurePdf: function (id, title) { openPdf('procedures/' + id + '.pdf', title || ('Procedure ' + id), 1); },
       copyLocation: function (text) {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text).catch(function () {});

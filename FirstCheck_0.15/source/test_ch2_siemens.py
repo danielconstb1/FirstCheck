@@ -89,6 +89,6 @@ class BuildTests(unittest.TestCase):
             none = Path(t) / 'none.json'; run = app_export.export
             with patch('sectors.available', return_value=two), patch('app_export.export', lambda out, db, sector: run(out, db, none, none, 1, sector)): self.assertEqual(len(app_export.export_all(Path(t) / 'out', manuals_path=none)), 2)
             names = {p.name for p in (Path(t) / 'out').iterdir()}; text = (Path(t) / 'out/machines.js').read_text('utf-8')
-        self.assertEqual(names, {'machines.js', 'index_CH2.js', 'index_CH3.js', 'parts_CH2.js', 'parts_CH3.js', 'SV1.js', 'SV2.js'}); self.assertIn('"sector": "CH3"', text); self.assertIn('"title": "CH2 machines"', text)
+        self.assertEqual(names, {'machines.js', 'index_CH2.js', 'index_CH3.js', 'parts_CH2.js', 'parts_CH3.js', 'procedures.js', 'SV1.js', 'SV2.js'}); self.assertIn('"sector": "CH3"', text); self.assertIn('"title": "CH2 machines"', text)
 
 if __name__ == '__main__': unittest.main()

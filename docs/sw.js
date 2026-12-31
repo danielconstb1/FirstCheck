@@ -1,6 +1,6 @@
 /* FirstCheck PWA Service Worker: caches the empty app shell for offline iPhone/browser launch.
    Factory data and PDFs are stored strictly in IndexedDB on the user's device, never in GitHub. */
-const CACHE = 'firstcheck-shell-v7';
+const CACHE = 'firstcheck-shell-v8';
 const SHELL = [
   './',
   './index.html',

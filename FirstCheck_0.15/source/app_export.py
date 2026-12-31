@@ -2,7 +2,7 @@
 import argparse, json, os, shutil, sys, tempfile, time, zipfile
 from collections import defaultdict, deque
 from pathlib import Path
-import alarm_notes, diagnostics as d, machine_db, make_portable, manuals_db, maximo_link, parts_db, product, sectors, sensor_pictures, user_comments
+import alarm_notes, diagnostics as d, machine_db, make_portable, manuals_db, maximo_link, parts_db, procedures, product, sectors, sensor_pictures, user_comments
 from diagnostics import io_direction
 from fanuc_checks import manual_checks, remedy_label
 from ladder_view import LadderIndex, addresses_of, candidates, protected_note
@@ -135,11 +135,19 @@ def export_parameters(out, manuals_path=None):
         (Path(out) / 'siemens_parameters.js').write_bytes(b'BARROS.siemensParameters(' + siemens.read_bytes() + b');')
 
 
+def export_procedures(out):
+    out = Path(out); out.mkdir(parents=True, exist_ok=True)
+    p = out / 'procedures.js'
+    p.write_text('BARROS.procedures(' + json.dumps(procedures.export_payload(), ensure_ascii=False, separators=(',', ':')).replace('\u2028', ' ').replace('\u2029', ' ') + ');', encoding='utf-8')
+    return p
+
+
 def export_all(out, manuals_path=None):
     """Every sector that has a database, and the list of machines the app starts with."""
     rows, index, built, there = [], [], '', sectors.available()
     for s in there: r, i, b = export(out, s.db, sector=s.name); rows += r; index += i; built = max(built, b)
     export_parameters(out, manuals_path)
+    export_procedures(out)
     used_ctrls = {m['controller'] for m in index if m.get('controller')}
     if used_ctrls: export_manuals(out, path=manuals_path, controllers=used_ctrls)
     (Path(out) / 'machines.js').write_text('BARROS.machines(' + json.dumps({'built': built, 'sectors': [{'id': s.name, 'title': s.title} for s in there], 'list': index}, ensure_ascii=False) + ');', encoding='utf-8')
@@ -162,7 +170,7 @@ def _web_manual_files(db_path=manuals_db.DB_PATH):
     return out
 
 
-def export_web_zip(zip_path, root=None, include_pdfs=False, manuals_path=None):
+def export_web_zip(zip_path, root=None, include_pdfs=False, manuals_path=None, manuals_root=None):
     """Export offline browser/iPhone PWA data package (.zip) for client-side loading into IndexedDB."""
     if manuals_path is None: manuals_path = manuals_db.DB_PATH
     zip_path = Path(zip_path).resolve()
@@ -174,6 +182,7 @@ def export_web_zip(zip_path, root=None, include_pdfs=False, manuals_path=None):
         rows = export_all(data_dir, manuals_path=manuals_path)
         drawings = _web_drawing_files(root) if include_pdfs else {}
         m_pdfs = _web_manual_files(manuals_path) if include_pdfs else {}
+        p_pdfs = procedures.curated_pdf_files(manuals_root=manuals_root) if include_pdfs else {}
         meta = {
             'name': product.NAME,
             'version': product.VERSION,
@@ -182,6 +191,8 @@ def export_web_zip(zip_path, root=None, include_pdfs=False, manuals_path=None):
             'alarms': sum(r[1] for r in rows),
             'drawings': len(drawings),
             'manuals': len(m_pdfs),
+            'procedures': len(procedures.PROCEDURES),
+            'procedure_pdfs': len(p_pdfs),
             'include_pdfs': bool(include_pdfs),
         }
         with zipfile.ZipFile(tmp_zip, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
@@ -194,6 +205,8 @@ def export_web_zip(zip_path, root=None, include_pdfs=False, manuals_path=None):
                 zf.write(f, f'drawings/{m}.pdf', zipfile.ZIP_STORED)
             for mid, f in sorted(m_pdfs.items()):
                 zf.write(f, f'manuals/{mid}.pdf', zipfile.ZIP_STORED)
+            for pid, f in sorted(p_pdfs.items()):
+                zf.write(f, f'procedures/{pid}.pdf', zipfile.ZIP_STORED)
     os.replace(tmp_zip, zip_path)
     return zip_path, meta
 
@@ -208,7 +221,8 @@ if __name__ == '__main__':
         out_p, meta = export_web_zip(args.web_zip, root=args.root, include_pdfs=args.include_pdfs)
         print(
             f"Web package ready: {out_p} ({out_p.stat().st_size / 1e6:.2f} MB) | "
-            f"{meta['machines']} machines, {meta['alarms']} alarms, {meta['drawings']} drawings, {meta['manuals']} manuals"
+            f"{meta['machines']} machines, {meta['alarms']} alarms, {meta['drawings']} drawings, {meta['manuals']} manuals, "
+            f"{meta['procedures']} guides ({meta['procedure_pdfs']} PDFs)"
         )
     else:
         for r in export_all(sys.argv[1]): print(*r[:7])

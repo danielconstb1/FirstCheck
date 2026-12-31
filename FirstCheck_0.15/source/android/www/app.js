@@ -4,7 +4,7 @@
 var BARROS = (function () {
   'use strict';
   var esc = LADDER.esc, el = function (id) { return document.getElementById(id); }, view = el('view');
-  var machines = [], built = '', data = null, loading = null, zoom = null, search = {}, kind = {}, scroll = {}, shown = '', index = null, zoomed = '', parts = null, pick = {}, sectors = [], sector = '', indexes = {}, allParts = {}, manuals = {}, loadingManual = {}, up = '', started = false;
+  var machines = [], built = '', data = null, loading = null, zoom = null, search = {}, kind = {}, scroll = {}, shown = '', index = null, zoomed = '', parts = null, pick = {}, sectors = [], sector = '', indexes = {}, allParts = {}, manuals = {}, loadingManual = {}, proceduresList = null, loadingProcedures = false, procWaiters = [], guideCat = {}, up = '', started = false;
   var STEP = 80;
 
   function load(k) { try { var x = JSON.parse(localStorage.getItem(k)); return Array.isArray(x) ? x : []; } catch (e) { return []; } }
@@ -15,6 +15,7 @@ var BARROS = (function () {
   function app() { return window.BarrosApp || null; }
   function hasDrawing() { try { return !!(app() && data && app().hasDrawing(data.machine)); } catch (e) { return false; } }
   function hasManual(id) { try { return !!(app() && app().hasManual && app().hasManual(id)); } catch (e) { return false; } }
+  function hasProcedurePdf(id) { try { return !!(app() && app().hasProcedurePdf && app().hasProcedurePdf(id)); } catch (e) { return false; } }
   function page(n) { return hasDrawing() ? '<a class="page" data-page="' + n + '">Drawing page ' + n + '</a>' : 'Drawing page ' + n; }
   function manualPage(id, n) { return hasManual(id) ? '<a class="page" data-manual="' + esc(id) + '" data-mpage="' + n + '">Manual ' + esc(id) + ' page ' + n + '</a>' : 'Manual ' + esc(id) + ' page ' + n; }
   function info(m) { return machines.filter(function (x) { return x.id === m; })[0] || { id: m, name: '', kind: '' }; }
@@ -97,7 +98,7 @@ var BARROS = (function () {
       }).join('') + '</div>' + (tab ? '' : '<select id="scope" aria-label="Machine type or manufacturer">' +
         choices.map(function(pair){return '<option value="' + esc(pair[0]) + '"' +
           (filters[sector] === pair[0] ? ' selected' : '') + '>' + esc(pair[1]) + '</option>';}).join('') + '</select>') + '</div>' +
-      '<div class="sectors paramSectors">' + paramBtn + '</div>');
+      '<div class="sectors paramSectors">' + paramBtn + '<button data-go="#/guides">Guides</button></div>');
     var q = el('q'), mine = sector; q.value = search[key] || '';
     if (!tab) el('scope').onchange = function(){ filters[mine] = this.value; fill(); view.scrollTop = 0; };
     function fill() {
@@ -139,10 +140,169 @@ var BARROS = (function () {
     view.innerHTML = '<div class="grid one">' + sectors.map(function (s) { return '<button class="card" data-go="#/' + s.id + '"><b>' + esc(s.id) + '</b><span>' + esc(s.title) + '<br>' + machines.filter(function (m) { return m.sector === s.id; }).length + ' machines</span></button>'; }).join('') + '</div><p class="count">Created by Daniel Barros</p>';
   }
 
+  function ensureProcedures(done) {
+    if (proceduresList !== null) { if (done) done(); return; }
+    if (done) procWaiters.push(done);
+    if (loadingProcedures) return;
+    loadingProcedures = true;
+    function finish() {
+      loadingProcedures = false;
+      var q = procWaiters.slice(); procWaiters = [];
+      q.forEach(function (fn) { try { fn(); } catch (e) {} });
+    }
+    script('data/procedures.js', function () {
+      if (proceduresList === null) proceduresList = [];
+      finish();
+    }, function () {
+      proceduresList = [];
+      finish();
+    });
+  }
+  function procApplies(p, mObj) {
+    var ap = (p && p.applies) || {};
+    var sec = String(mObj.sector || '').toUpperCase();
+    var mid = String(mObj.id || '').toUpperCase();
+    var mk = String(mObj.kind || '').toUpperCase();
+    var mc = String(mObj.controller || '').toLowerCase();
+    if (ap.sectors && ap.sectors.length && sec && ap.sectors.map(function (s) { return s.toUpperCase(); }).indexOf(sec) < 0) return false;
+    if (ap.machines && ap.machines.length) return !!(mid && ap.machines.map(function (x) { return x.toUpperCase(); }).indexOf(mid) >= 0);
+    if (ap.kinds && ap.kinds.length) {
+      if (ap.kinds.map(function (x) { return x.toUpperCase(); }).indexOf(mk) < 0) return false;
+      if (ap.controllers && ap.controllers.length && mc && ap.controllers.map(function (x) { return x.toLowerCase(); }).indexOf(mc) < 0) return false;
+      return true;
+    }
+    if (ap.controllers && ap.controllers.length) return !!(mc && ap.controllers.map(function (x) { return x.toLowerCase(); }).indexOf(mc) >= 0);
+    return !!(ap.sectors && ap.sectors.length && sec);
+  }
+  function guidesForMachine(m) {
+    if (!proceduresList || !proceduresList.length) return [];
+    var x = info(m);
+    var ctrl = (data && data.machine === m && data.controller) || x.controller || '';
+    var mObj = { id: m, kind: x.kind || '', sector: x.sector || sector || '', controller: ctrl };
+    return proceduresList.filter(function (p) { return procApplies(p, mObj); });
+  }
+  function guidesForSector(sec) {
+    if (!proceduresList || !proceduresList.length) return [];
+    var sUp = String(sec || '').toUpperCase();
+    if (!sUp) return proceduresList.slice();
+    return proceduresList.filter(function (p) {
+      var secs = (p.applies && p.applies.sectors) || [];
+      return secs.some(function (s) { return s.toUpperCase() === sUp; });
+    });
+  }
+  function guideMatchesAlarm(p, code, text) {
+    var mt = (p && p.match) || {};
+    var cUp = String(code || '').trim().toUpperCase();
+    if (cUp) {
+      if (mt.codes && mt.codes.some(function (c) { return String(c).trim().toUpperCase() === cUp; })) return true;
+      if (mt.code_regex) {
+        try { if (new RegExp(mt.code_regex, 'i').test(cUp)) return true; } catch (e) {}
+      }
+    }
+    var blob = (String(code || '') + ' ' + String(text || '')).toLowerCase();
+    if (blob.trim() && mt.keywords && mt.keywords.some(function (k) { return blob.indexOf(String(k).toLowerCase()) >= 0; })) return true;
+    return false;
+  }
+  function guidesForAlarm(m, code, text) {
+    return guidesForMachine(m).filter(function (p) { return guideMatchesAlarm(p, code, text); });
+  }
+  function machineTabs(m, active) {
+    var list = [['Alarms', '#/' + m + '/alarms', active === 'alarms'], ['I/O', '#/' + m + '/io', active === 'io'], ['Parts', '#/' + m + '/parts', active === 'parts']];
+    if (active === 'guides' || guidesForMachine(m).length > 0) list.push(['Guides', '#/' + m + '/guides', active === 'guides']);
+    return list;
+  }
+  function relatedGuidesHtml(m, code, text) {
+    var list = guidesForAlarm(m, code, text);
+    if (!list.length) return '';
+    return '<h3>Related procedures</h3>' + list.map(function (p) {
+      var to = '#/' + m + '/g/' + enc(p.id);
+      return '<button class="guideLink" data-go="' + to + '"><span><b>' + esc(p.title) + (hasProcedurePdf(p.id) ? '<span class="pdfTag">PDF</span>' : '') + '</b><small>' + esc(p.category) + ' · ' + esc(p.summary) + '</small></span></button>';
+    }).join('');
+  }
+  function guidesScreen(m) {
+    var x = m ? info(m) : null, key = (m || sector || 'all') + 'guides';
+    header(m ? (x.name ? x.name + '  ' : '') + m : 'Procedures & Guides', m ? 'Shop-floor procedures for this machine' : (sector ? sector + ' · ' : '') + 'Shop-floor procedures', true);
+    if (!m) up = '#/' + sector;
+    tabs(m ? machineTabs(m, 'guides') : null); menu(m ? ' ' : 'search'); tools('');
+    if (proceduresList === null) {
+      var here = location.hash;
+      view.innerHTML = '<p class="count">Loading procedures...</p>';
+      ensureProcedures(function () { if (location.hash === here) guidesScreen(m); });
+      return;
+    }
+    var baseList = m ? guidesForMachine(m) : guidesForSector(sector);
+    if (!baseList.length) {
+      view.innerHTML = '<div class="info">No shop-floor procedures are mapped to this ' + (m ? 'machine' : 'sector') + '.</div>';
+      return;
+    }
+    var cats = ['All'].concat(Array.from(new Set(baseList.map(function (p) { return p.category; }).filter(Boolean))));
+    var activeCat = guideCat[key] || 'All';
+    if (cats.indexOf(activeCat) < 0) activeCat = 'All';
+    tools(find('Search guides, parameters or alarms') + (cats.length > 2 ? '<div class="chips">' + cats.map(function (c) {
+      return '<button data-gcat="' + esc(c) + '"' + (activeCat === c ? ' class="on"' : '') + '>' + esc(c) + '</button>';
+    }).join('') + '</div>' : ''));
+    var q = el('q'); q.value = search[key] || '';
+    function fill() {
+      search[key] = q.value;
+      var t = q.value.trim().toLowerCase(), cat = guideCat[key] || 'All';
+      var words = t ? t.split(/\s+/) : [];
+      var rows = baseList.filter(function (p) {
+        if (cat !== 'All' && p.category !== cat) return false;
+        if (!words.length) return true;
+        var hay = [p.title, p.category, p.summary, p.when, (p.applies && p.applies.label) || '', (p.steps || []).join(' '), ((p.match && p.match.codes) || []).join(' ')].join(' ').toLowerCase();
+        return words.every(function (w) { return hay.indexOf(w) >= 0; });
+      });
+      view.innerHTML = '<p class="count">' + rows.length + ' of ' + baseList.length + ' procedures</p>' +
+        (rows.length ? rows.map(function (p) {
+          var to = m ? '#/' + m + '/g/' + enc(p.id) : '#/guide/' + enc(p.id);
+          return '<button class="row" data-go="' + to + '"><small><b>' + esc(p.category) + '</b><span>' +
+            esc((p.applies && p.applies.label) || '') + (hasProcedurePdf(p.id) ? ' · PDF' : '') + '</span></small><div>' +
+            esc(p.title) + '</div><em>' + esc(p.summary) + '</em></button>';
+        }).join('') : '<p class="count">No procedure matches this search.</p>');
+    }
+    fill();
+    q.oninput = fill;
+    el('tools').onclick = function (e) {
+      var c = e.target.getAttribute('data-gcat'); if (!c) return;
+      guideCat[key] = c;
+      Array.prototype.forEach.call(el('tools').querySelectorAll('[data-gcat]'), function (b) { b.className = b === e.target ? 'on' : ''; });
+      fill();
+    };
+  }
+  function guideDetailScreen(m, id) {
+    if (proceduresList === null) {
+      header('Procedure', 'Loading...', true); tabs(null); tools(''); view.innerHTML = '<p class="count">Loading...</p>';
+      var here = location.hash;
+      ensureProcedures(function () { if (location.hash === here) guideDetailScreen(m, id); });
+      return;
+    }
+    var p = proceduresList.filter(function (x) { return x.id === id; })[0];
+    if (!p) { go(m ? '#/' + m + '/guides' : '#/guides'); return; }
+    var x = m ? info(m) : null;
+    header(p.category || 'Procedure', m ? (x.name ? x.name + '  ' : '') + m : (p.applies && p.applies.label) || '', true);
+    tabs(null); tools(''); menu(m ? ' ' : 'search');
+    var pdfBtn = hasProcedurePdf(p.id)
+      ? '<button class="next" data-procpdf="' + esc(p.id) + '" data-proctitle="' + esc(p.title) + '">Open diagram PDF</button>'
+      : '';
+    view.innerHTML = '<div class="sum">' +
+      (m ? '<div class="trail"><button data-go="#/' + esc(sector) + '">' + esc(sector) + '</button> / <button data-go="#/' + esc(m) + '/guides">' + esc(x.name || m) + ' Guides</button></div>' : '') +
+      '<p class="say">' + esc(p.title) + '</p>' +
+      '<div class="miniMeta">' + esc((p.applies && p.applies.label) || p.category) + ' · Offline</div>' +
+      (p.when ? '<h3>When to use</h3><p>' + esc(p.when) + '</p>' : '') +
+      (p.safety && p.safety.length ? '<div class="alert"><b>Safety &amp; cautions</b><ul style="margin:6px 0 0;padding-left:18px">' + p.safety.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul></div>' : '') +
+      (p.prerequisites && p.prerequisites.length ? '<h3>Prerequisites &amp; tools</h3><div class="guideBox"><ul>' + p.prerequisites.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul></div>' : '') +
+      '<h3>Step-by-step procedure</h3><ol class="guideSteps">' + (p.steps || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' +
+      (p.verification && p.verification.length ? '<h3>Verification</h3><div class="guideBox"><ul>' + p.verification.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul></div>' : '') +
+      pdfBtn +
+      (p.source ? '<p class="quiet">Source: ' + esc(p.source) + '</p>' : '') +
+      '</div>';
+  }
+
   function alarmRow(a) { return '<button class="row" data-go="#/' + data.machine + '/a/' + data.alarms.indexOf(a) + '/summary"><small><b>' + esc(a.n || a.a) + '</b><span>' + esc(a.a) + '</span></small><div>' + (a.w ? '&#9998; ' : '') + esc(a.m) + '</div></button>'; }
   function listScreen(m, what) {
-    var x = info(m), io = what === 'io', key = m + what; header((x.name ? x.name + '  ' : '') + m, io ? 'Inputs and outputs from the drawing' : 'Alarms of this machine', true); menu(' ');
-    tabs([['Alarms', '#/' + m + '/alarms', !io], ['Inputs / Outputs', '#/' + m + '/io', io], ['Parts', '#/' + m + '/parts', false]]);
+    var x = info(m), io = what === 'io', key = m + what, here = location.hash; header((x.name ? x.name + '  ' : '') + m, io ? 'Inputs and outputs from the drawing' : 'Alarms of this machine', true); menu(' ');
+    tabs(machineTabs(m, io ? 'io' : 'alarms'));
+    ensureProcedures(function () { if (location.hash === here) tabs(machineTabs(m, io ? 'io' : 'alarms')); });
     tools(find(io ? 'Address, device or text' : 'Number, text or address') + (io ? '<div class="chips">' + ['All', 'Inputs', 'Outputs'].map(function (k) { return '<button data-kind="' + k + '"' + ((kind[m] || 'All') === k ? ' class="on"' : '') + '>' + k + '</button>'; }).join('') + '</div>' : ''));
     var q = el('q'); q.value = search[key] || '';
     function fill() {
@@ -290,12 +450,14 @@ var BARROS = (function () {
     el('star').onclick = function () { var f = load('fav'), had = f.some(same(m, a.a)); f = f.filter(other(m, a.a)); store('fav', had ? f : [item].concat(f)); star(!had); };
     zoom = tab === zoomed ? zoom : null; zoomed = tab;      // a picture and a ladder need different scales
     tabs(null); tools('');
-    view.innerHTML = tab === 'ladder' ? ladder(a.l, a.z || [a.a], a.q ? 'Raised by an NC program: no PLC signal found for it. See Summary.' : 'No ladder: the program reads this bit, but no instruction turns it on (read or reset only).', a.y) : tab === 'position' ? picture(a.p) + ZOOM : alarmText(a, base);
+    view.innerHTML = tab === 'ladder' ? ladder(a.l, a.z || [a.a], a.q ? 'Raised by an NC program: no PLC signal found for it. See Summary.' : 'No ladder: the program reads this bit, but no instruction turns it on (read or reset only).', a.y) : tab === 'position' ? picture(a.p) + ZOOM : alarmText(a, base, m);
     if (tab !== 'summary') {
-      tabs([['Summary',base+'summary',false],['Ladder',base+'ladder',tab==='ladder'],['I/O','#/'+m+'/io',false],['Parts','#/'+m+'/parts',false]]);
+      var tList = [['Summary',base+'summary',false],['Ladder',base+'ladder',tab==='ladder'],['I/O','#/'+m+'/io',false],['Parts','#/'+m+'/parts',false]];
+      if (guidesForMachine(m).length > 0) tList.push(['Guides','#/'+m+'/guides',false]);
+      tabs(tList);
       rescale(); pinch();
     } else {
-      var num=view.querySelector('.gig'),lang=view.querySelector('.lang');
+      var num=view.querySelector('.gig'),lang=view.querySelector('.lang'), here = location.hash;
       num.insertAdjacentHTML('beforebegin','<div class="trail"><button data-go="#/'+sector+'">'+esc(sector)+'</button> / <button data-go="#/'+m+'/alarms">'+esc(info(m).name || m)+'</button> / '+esc(m)+'</div>');
       num.insertAdjacentHTML('afterbegin','<svg class="warningIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z M12 9v5m0 3v.2"/></svg>');
       if(lang){
@@ -304,8 +466,20 @@ var BARROS = (function () {
         pickLang.onchange=function(){lang.children[pickLang.selectedIndex].click();};
         lang.hidden=true;num.appendChild(pickLang);
       }
-      el('say').insertAdjacentHTML('afterend','<div class="miniMeta">'+esc(info(m).kind)+' · '+esc(a.a)+' · Offline</div><div class="alarmTabs"><button class="on" aria-current="page">Summary</button><button data-go="'+base+'ladder">Ladder</button><button data-go="#/'+m+'/io">I/O</button><button data-go="#/'+m+'/parts">Parts</button></div>');
+      var gTab = guidesForMachine(m).length > 0 ? '<button data-go="#/'+m+'/guides">Guides</button>' : '';
+      el('say').insertAdjacentHTML('afterend','<div class="miniMeta">'+esc(info(m).kind)+' · '+esc(a.a)+' · Offline</div><div class="alarmTabs" id="alarmTabs"><button class="on" aria-current="page">Summary</button><button data-go="'+base+'ladder">Ladder</button><button data-go="#/'+m+'/io">I/O</button><button data-go="#/'+m+'/parts">Parts</button>'+gTab+'</div>');
       installChecks(m+'|'+i);
+      if (proceduresList === null) {
+        ensureProcedures(function () {
+          if (location.hash !== here) return;
+          var box = el('alarmGuides');
+          if (box) box.innerHTML = relatedGuidesHtml(m, a.n || a.a, (a.m || '') + ' ' + (a.k || ''));
+          var at = el('alarmTabs');
+          if (at && guidesForMachine(m).length > 0 && !at.querySelector('[data-go$="/guides"]')) {
+            at.insertAdjacentHTML('beforeend', '<button data-go="#/' + m + '/guides">Guides</button>');
+          }
+        });
+      }
     }
   }
   // Session-only check marks toggled solely by the small .mark checkbox button.
@@ -328,11 +502,12 @@ var BARROS = (function () {
     });
     update();
   }
-  function alarmText(a, base) {
+  function alarmText(a, base, m) {
     var text = told(a.t), says = told2(text), s = summary(text), n = a.n || a.a, on = says && says[speech()] ? speech() : says ? Object.keys(says)[0] : '';
+    var guidesHtml = m ? relatedGuidesHtml(m, n, (a.m || '') + ' ' + (a.k || '')) : '';
     return '<div class="sum"><h2 class="gig' + (n.length > 10 ? ' long' : '') + '" style="margin:0">' + esc(n) + '</h2><p class="say" id="say">' + esc(says ? says[on] : a.m) + '</p>' +
       (says && Object.keys(says).length > 1 ? '<div class="lang" role="group" aria-label="Language">' + Object.keys(says).map(function (k) { return '<button data-lang="' + k + '" data-say="' + esc(says[k]) + '"' + (k === on ? ' class="on"' : '') + '>' + k + '</button>'; }).join('') + '</div>' : '') +
-      (typeof s === 'string' ? s : s[0]) + '<div style="margin-top:24px"></div><button class="next" data-go="' + base + 'ladder">Ladder</button>' + (a.p ? '<button class="next" data-go="' + base + 'position">Sensor position</button>' : '') +
+      (typeof s === 'string' ? s : s[0]) + '<div id="alarmGuides">' + guidesHtml + '</div><div style="margin-top:24px"></div><button class="next" data-go="' + base + 'ladder">Ladder</button>' + (a.p ? '<button class="next" data-go="' + base + 'position">Sensor position</button>' : '') +
       (typeof s === 'string' ? '' : '<details><summary>PLC details</summary>' + s[1] + '</details>') + '</div>';
   }
   function speech() { try { return localStorage.getItem('language') || ''; } catch (e) { return ''; } }
@@ -355,9 +530,18 @@ var BARROS = (function () {
       (Array.isArray(e[7]) && e[7].length ? '<h3>What to check (diagnostic context, read only)</h3>' +
         e[7].map(function (line) { return '<p>' + esc(line) + '</p>'; }).join('') : '') +
       (e[4] ? '<h3>' + esc(e[8] || 'Remedy') + '</h3><p>' + esc(e[4]) + '</p>' : '') +
+      '<div id="alarmGuides">' + relatedGuidesHtml(m, e[0], (e[2] || '') + ' ' + (e[3] || '')) + '</div>' +
       '<h3>Source</h3><p>' + esc(mTitle) + (hasManual(e[5]) ? ' · page ' + e[6] : '<br>' + manualPage(e[5], e[6])) + '</p>' +
       (hasManual(e[5]) ? '<button class="next" data-manual="' + esc(e[5]) + '" data-mpage="' + e[6] + '">Open manual PDF (page ' + e[6] + ')</button>' : '') +
       '<p class="quiet">Offline manufacturer manual reference.</p></div>';
+    if (proceduresList === null) {
+      var hereM = location.hash;
+      ensureProcedures(function () {
+        if (location.hash !== hereM) return;
+        var box = el('alarmGuides');
+        if (box) box.innerHTML = relatedGuidesHtml(m, e[0], (e[2] || '') + ' ' + (e[3] || ''));
+      });
+    }
   }
   function signalScreen(m, a) {
     if (zoomed !== 'ladder') { zoom = null; zoomed = 'ladder'; }
@@ -400,9 +584,10 @@ var BARROS = (function () {
   }
   function options(all, list, on) { return '<option value="">' + all + '</option>' + list.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === on ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join(''); }
   function partsScreen(m) {
-    var x = m ? info(m) : null, key = (m || sector) + 'parts', f = pick[key] = pick[key] || { g: '', p: '' };
+    var x = m ? info(m) : null, key = (m || sector) + 'parts', f = pick[key] = pick[key] || { g: '', p: '' }, here = location.hash;
     header(m ? (x.name ? x.name + '  ' : '') + m : 'Spare parts', m ? 'Spare parts from the drawing' : 'All machines of ' + sector, true);
-    tabs(m ? [['Alarms', '#/' + m + '/alarms', false], ['Inputs / Outputs', '#/' + m + '/io', false], ['Parts', '#/' + m + '/parts', true]] : null); menu(m ? ' ' : 'parts'); tools('');
+    tabs(m ? machineTabs(m, 'parts') : null); menu(m ? ' ' : 'parts'); tools('');
+    if (m) ensureProcedures(function () { if (location.hash === here) tabs(machineTabs(m, 'parts')); });
     withParts(function () {
       var own = m ? parts.rows[m] : null, has = {}, where = {};
       if (m && !own) { view.innerHTML = '<div class="info">The electrical drawing of this machine has no parts list.</div>'; return; }
@@ -528,6 +713,8 @@ var BARROS = (function () {
     if (m === 'bin') {shown=location.hash;binScreen(p);return;}
     if (m === 'parameters') { shown = location.hash; parameterScreen(p[1], false); return; }
     if (m === 'siemens-parameters') { shown = location.hash; parameterScreen(p[1], true); return; }
+    if (m === 'guides') { shown = location.hash; guidesScreen(''); return; }
+    if (m === 'guide') { shown = location.hash; guideDetailScreen('', p[1]); return; }
     if (m === 'look') { shown = location.hash; lookScreen(); return; }
     if (sectors.some(function (s) { return s.id === m; })) {
       shown = location.hash; if (m !== sector) inSector(m); if (p[1] === 'parts') partsScreen(''); else home(p[1] === 'fav' || p[1] === 'recent' ? p[1] : ''); return;
@@ -550,7 +737,7 @@ var BARROS = (function () {
       shown = location.hash; header(p[2], [info(m).name, m].filter(Boolean).join('  |  '), true); tabs(null); tools(''); view.innerHTML = '<p class="alert">This alarm is not in the current data of this machine.</p>'; return;
     }
     shown = location.hash;
-    if (p[1] === 'a') alarmScreen(m, +p[2], p[3]); else if (p[1] === 'm') manualAlarmScreen(m, +p[2]); else if (p[1] === 's') signalScreen(m, p[2]); else if (p[1] === 'c') channelScreen(m, +p[2]); else if (p[1] === 'parts') { partsScreen(m); return; } else if (p[1] === 'p') { partScreen(m, +p[2]); return; } else { listScreen(m, p[1] === 'io' ? 'io' : 'alarms'); return; }
+    if (p[1] === 'a') alarmScreen(m, +p[2], p[3]); else if (p[1] === 'm') manualAlarmScreen(m, +p[2]); else if (p[1] === 's') signalScreen(m, p[2]); else if (p[1] === 'c') channelScreen(m, +p[2]); else if (p[1] === 'guides') { guidesScreen(m); return; } else if (p[1] === 'g') { guideDetailScreen(m, p[2]); } else if (p[1] === 'parts') { partsScreen(m); return; } else if (p[1] === 'p') { partScreen(m, +p[2]); return; } else { listScreen(m, p[1] === 'io' ? 'io' : 'alarms'); return; }
     view.scrollTop = scroll[shown] || 0;
   }
 
@@ -558,7 +745,7 @@ var BARROS = (function () {
   window.addEventListener('resize', function () { tall = Math.max(tall, window.innerHeight); document.body.classList.toggle('typing', window.innerHeight < tall * .75 && document.activeElement && document.activeElement.id === 'q'); });
   view.addEventListener('scroll', function () { if (shown === location.hash) scroll[shown] = view.scrollTop; }, { passive: true });
   document.addEventListener('click', function (e) {
-    var t = e.target.closest ? e.target.closest('[data-parts],[data-go],[data-tab],[data-page],[data-manual],[data-zoom],[data-a],[data-lang],[data-color],.two [data-mode]') : null; if (!t) return;
+    var t = e.target.closest ? e.target.closest('[data-parts],[data-go],[data-tab],[data-page],[data-manual],[data-procpdf],[data-zoom],[data-a],[data-lang],[data-color],.two [data-mode]') : null; if (!t) return;
     if (t.hasAttribute('data-lang')) { try { localStorage.setItem('language', t.getAttribute('data-lang')); } catch (x) { /* until the next alarm */ } el('say').textContent = t.getAttribute('data-say'); Array.prototype.forEach.call(t.parentNode.children, function (b) { b.className = b === t ? 'on' : ''; }); return; }
     if (t.hasAttribute('data-color') || t.hasAttribute('data-mode')) { LOOK.set(t.hasAttribute('data-color') ? +t.getAttribute('data-color') : null, t.getAttribute('data-mode')); lookScreen(); return; }
     if (t.hasAttribute('data-parts')) { var id = t.getAttribute('data-parts'), to = '#/' + id + '/parts'; search[id + 'parts'] = t.getAttribute('data-find') || el('q').value; pick[id + 'parts'] = { g: t.hasAttribute('data-find') ? '' : pick[sector + 'parts'].g, p: '' }; scroll[to] = 0; go(to); }
@@ -569,6 +756,7 @@ var BARROS = (function () {
     }      // tabs do not fill the Back history
     else if (t.hasAttribute('data-page')) app().openDrawing(data.machine, +t.getAttribute('data-page'));
     else if (t.hasAttribute('data-manual')) app().openManual(t.getAttribute('data-manual'), +t.getAttribute('data-mpage'));
+    else if (t.hasAttribute('data-procpdf')) app().openProcedurePdf(t.getAttribute('data-procpdf'), t.getAttribute('data-proctitle') || '');
     else if (t.hasAttribute('data-zoom')) setZoom(+t.getAttribute('data-zoom'));
     else { var h = '#/' + data.machine + '/s/' + enc(t.getAttribute('data-a')); if (h !== location.hash) { scroll[h] = 0; go(h); } }
   });
@@ -581,6 +769,7 @@ var BARROS = (function () {
     index: function (x) { indexes[x.sector] = x; },
     parameters: function (rows) { parameters = parameterList(rows); },
     siemensParameters: function (rows) { siemensParameters = parameterList(rows); },
-    manuals: function (x) { manuals[x.controller] = x; }
+    manuals: function (x) { manuals[x.controller] = x; },
+    procedures: function (list) { proceduresList = Array.isArray(list) ? list : []; }
   };
 })();
